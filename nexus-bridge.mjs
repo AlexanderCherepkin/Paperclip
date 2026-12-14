@@ -127,10 +127,10 @@ const paperclipApiClient = {
       body: JSON.stringify({ parentId })
     });
   },
-  async updateIssueStatus(issueId, status) {
+  async updateIssueStatus(issueId, status, extraFields = {}) {
     return paperclipFetch(`/api/issues/${issueId}`, {
       method: 'PATCH',
-      body: JSON.stringify({ status })
+      body: JSON.stringify({ status, ...extraFields })
     });
   },
   async postComment(issueId, body) {
@@ -554,7 +554,10 @@ async function processIssue(issue, agent) {
   // Invariant 2: финальная приёмка — только человек (перевод в in_review; дети -> done)
   if (canMutateIssueStatus) {
     const finalStatus = issue.parentId ? 'done' : 'in_review';
-    await paperclipApiClient.updateIssueStatus(issue.id, finalStatus);
+    const statusExtra = finalStatus === 'in_review'
+      ? { assigneeUserId: issue.createdByUserId || 'local-board', assigneeAgentId: null }
+      : {};
+    await paperclipApiClient.updateIssueStatus(issue.id, finalStatus, statusExtra);
     logger.log(`[${agentName}] Issue ${issueKey} completed -> moved to ${finalStatus}`);
   } else {
     logger.log(`[${agentName}] Read-only audit completed on ${issueKey} (status preserved: ${issue.status})`);
