@@ -338,20 +338,32 @@ async function processIssue(issue, agent) {
   }
 
   const parentDirFromDesc = extractParentDir(issue.description || '');
+  let inheritedParentDir = null;
+  if (!parentDirFromDesc && issue.parentId) {
+    const parentIssue = await paperclipApiClient.getIssue(issue.parentId).catch(() => null);
+    if (parentIssue) {
+      const parentKey = parentIssue.identifier || parentIssue.id;
+      inheritedParentDir = path.join(ROOT_DIR, 'workspace', parentKey);
+    }
+  }
   const workspaceDir =
-    parentDirFromDesc || path.join(ROOT_DIR, 'workspace', issueKey);
+    parentDirFromDesc || inheritedParentDir || path.join(ROOT_DIR, 'workspace', issueKey);
 
   // Для аудитора собираем read-only снимок артефактов из рабочей директории
   const workspaceSnapshot =
-    roleName === 'auditor' ? await collectWorkspaceSnapshot(workspaceDir) : '';
+    roleName === 'auditor'
+      ? (await collectWorkspaceSnapshot(workspaceDir)) || `(no files found in ${workspaceDir})`
+      : '';
 
-  // Чтение общей памяти роя (workspace/MEMORY.md)
+  // Чтение хвоста общей памяти роя (workspace/MEMORY.md)
   let sharedMemory = '';
   try {
+    const memStat = await fs.stat(path.join(ROOT_DIR, 'workspace', 'MEMORY.md')).catch(() => null);
+    const tailOffset = memStat ? Math.max(0, memStat.size - 4096) : 0;
     const mem = await readMemory(issueKey, {
       workspaceRoot: ROOT_DIR,
       chunkSize: 4096,
-      offset: 0
+      offset: tailOffset
     });
     sharedMemory = mem?.content || '';
   } catch (e) {

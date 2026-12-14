@@ -242,16 +242,26 @@ async function runGoldenHelloInternet() {
 
       if (req.method === 'POST' && pathname === '/v1/chat/completions') {
         const sys = String(body.messages?.[0]?.content || '');
-        const userMsg = String(body.messages?.[body.messages.length - 1]?.content || '');
-        const combined = `${sys}\n${userMsg}`.toLowerCase();
+
+        // Маршрутизация по ДЕКЛАРАЦИИ идентичности из system-промпта
+        // ("You are X (role: Y)"), а НЕ по подстроке в произвольном контенте.
+        // Общая память роя (SHARED SWARM MEMORY) содержит имена агентов и
+        // файлы (Atlas-CSS, styles.css, Alias-Director-General) и не должна
+        // влиять на маршрутизацию: реальный LLM различает роль по смыслу,
+        // mock обязан зеркалить это, а не матчить подстроку в памяти.
+        // Записи памяти имеют формат "- [ts] KEY (Agent): ..." — префикса
+        // "You are" в них нет, поэтому декларация immune к утечкам памяти.
+        const isDirector =
+          /you are alias-director-general/i.test(sys) || /role:\s*director\b/i.test(sys);
+        const isCssAgent = /you are atlas-css/i.test(sys);
 
         let content = '';
-        if (combined.includes('alias-director-general') || combined.includes('role: director')) {
+        if (isDirector) {
           content = [
             '===DELEGATE: Alias-frontend | Build Hello Internet index.html===',
             '===DELEGATE: Atlas-CSS | Style Hello Internet styles.css===',
           ].join('\n');
-        } else if (combined.includes('styles.css') || combined.includes('atlas-css')) {
+        } else if (isCssAgent) {
           content = [
             '===FILE===',
             'path: styles.css',

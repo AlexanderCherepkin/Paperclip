@@ -394,6 +394,20 @@ async function verifyBridgeImmutability() {
       const bakHash = await sha256File(path.join(BACKUP_DIR, 'lib', file));
       assert.equal(nowHash, bakHash, `lib/${file} must remain untouched since pre-phase6`);
     }
+
+    // Reverse-check: если новый модуль появился в lib/* но не в бэкапе —
+    // требовать осознанной регистрации в changelog, а не молчаливого пропуска.
+    const libFilesNow = await fs.readdir(path.join(ROOT_DIR, 'lib'));
+    for (const file of libFilesNow) {
+      if (file === 'roles.mjs' || file === 'sanitize.mjs' || file === 'delegate.mjs') continue;
+      const backupPath = path.join(BACKUP_DIR, 'lib', file);
+      if (!existsSync(backupPath)) {
+        throw new Error(
+          `lib/${file} exists in working tree but not in pre-phase6 backup — ` +
+          `add to .backups/pre-phase6/lib/ with changelog entry in workspace/MEMORY.md`
+        );
+      }
+    }
   }
 }
 
