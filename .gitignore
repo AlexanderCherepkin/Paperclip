@@ -5,4 +5,9 @@ workspace/
 .wrangler-cli/
 node_modules/
 *.log
-.env
+.env.wrangler/
+.wrangler-cli/
+workspace/
+.locks/
+.backups/
+вложен*
