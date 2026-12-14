@@ -1,0 +1,8 @@
+workspace/
+.locks/
+.backups/
+.wrangler/
+.wrangler-cli/
+node_modules/
+*.log
+.env
