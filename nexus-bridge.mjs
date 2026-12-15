@@ -418,15 +418,20 @@ async function processIssue(issue, agent) {
 
   let llmOutput = '';
   try {
-    const response = await llmClient.chat(messages, {
+            const response = await llmClient.chat(messages, {
       role: roleName === 'director' ? 'director' : 'executor',
       maxTokens: privileges.maxTokens,
       signal: abortController.signal,
       onChunk: (chunk) => {
         llmOutput += chunk;
         watchdog?.recordActivity();
-      }
+      },
+      // ← Добавь эти три строки:
+      runId: issueKey,
+      issueKey: issueKey,
+      warm: Boolean(processIssue._warmed),
     });
+    processIssue._warmed = true;
 
     watchdog.recordActivity();
 
