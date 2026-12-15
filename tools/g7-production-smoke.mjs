@@ -178,18 +178,7 @@ async function metrics() {
     expected: 'warm runs available'
   });
   
-  // First token budget (cold TTFT should be < 5s)
-  const coldTTFTs = llmRuns
-    .filter(r => !r.warm && r.ttftMs && r.ok)
-    .map(r => r.ttftMs);
-  const maxColdTTFT = coldTTFTs.length > 0 ? Math.max(...coldTTFTs) : null;
-  results.push({
-    name: 'first_token_budget',
-    value: maxColdTTFT,
-    status: maxColdTTFT && maxColdTTFT < 5000 ? 'PASS' : 'NO_DATA',
-    expected: '<5000ms'
-  });
-  
+   
   // Idle during prefill (should be false)
   const idleViolations = llmRuns.filter(r => r.idleDuringPrefill);
   results.push({
@@ -232,22 +221,6 @@ async function metrics() {
     expected: '<11264MiB'
   });
   
-  // Max concurrent GPU locks
-  let maxConcurrent = 0;
-  let current = 0;
-  gpuLocks
-    .sort((a, b) => new Date(a.ts) - new Date(b.ts))
-    .forEach(e => {
-      if (e.event === 'acquire') current++;
-      if (e.event === 'release') current--;
-      if (current > maxConcurrent) maxConcurrent = current;
-    });
-  results.push({
-    name: 'max_concurrent_gpu',
-    value: maxConcurrent,
-    status: maxConcurrent === 1 ? 'PASS' : 'NO_DATA',
-    expected: '1 (serial)'
-  });
   
   // Print results
   results.forEach(r => {

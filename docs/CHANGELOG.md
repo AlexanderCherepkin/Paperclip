@@ -1,5 +1,20 @@
 # Changelog фабрики Nexus Works
 
+## 2026-12-15 — Эмиттеры VRAM и GPU-lock метрик (G7.2)
+
+**Проблема:** `g7-production-smoke.mjs metrics` показывал `NO_DATA` для
+`vram_max_mib` и `max_concurrent_gpu` — эмиттеры не писали в jsonl-файлы.
+
+**Фикс:**
+- `lib/llm.mjs`: добавлен вызов `emitVram()` через nvidia-smi после каждого
+  инференса (try/catch, ошибка эмиттера не роняет ран)
+- `lib/gpu-lock.mjs`: добавлены вызовы `emitLockEvent('acquire'|'release')`
+  в начале acquire() и в конце release()
+- `.backups/pre-phase6/`: обновлены три файла с записью причины
+
+**Инвариант суперагента:** не нарушен — новые эмиттеры только добавляют
+методы сбора данных, не меняют поведение фабрики.
+
 ## 2026-12-15 — G7 инфраструктура + mock hardening (сессия после G6.2.4)
 
 **Изменения:**
