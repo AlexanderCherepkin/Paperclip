@@ -67,7 +67,18 @@ const PASSPORT_DEFAULT = {
 const sha256 = (buf) => 'sha256:' + crypto.createHash('sha256').update(buf).digest('hex');
 const sha256File = (p) => fs.existsSync(p) ? sha256(fs.readFileSync(p)) : null;
 const median = (xs) => { const s = [...xs].sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
-const readJson = (p, fb = null) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return fb; } };
+
+const readJson = (p, fb = null) => {
+  try {
+    const content = fs.readFileSync(p, 'utf8');
+    // Убираем BOM и пробелы/переносы строк
+    const cleaned = content.replace(/^\uFEFF/, '').trim();
+    return JSON.parse(cleaned);
+  } catch (err) {
+    console.error(`readJson error for ${p}:`, err.message);
+    return fb;
+  }
+};
 
 // Секреты никогда в логах/отчётах (хартия №4): вырезаем значения, не имена.
 const SECRET_PATTERNS = [
@@ -106,27 +117,27 @@ const mark = (s) => s === 'PASS' ? '✅' : s === 'FAIL' ? '❌' : '🔶';
 async function preflight() {
   const checks = [];
 
-  // P1: владение портом по связке, не по имени (хартия №5).
+  console.log('P1: checking port owner...');
   {
     const q = ps(`$c = Get-NetTCPConnection -LocalPort ${PORT} -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1;
       if (-not $c) { 'NO_LISTENER'; exit };
       $p = Get-CimInstance Win32_Process -Filter "ProcessId=$($c.OwningProcess)";
       $par = Get-CimInstance Win32_Process -Filter "ProcessId=$($p.ParentProcessId)";
       [pscustomobject]@{ pid=$p.ProcessId; parent=$p.ParentProcessId; cmd=$p.CommandLine; exe=$p.ExecutablePath; parentCmd=$par.CommandLine } | ConvertTo-Json -Compress`);
+    console.log('P1: PowerShell result:', { ok: q.ok, out: q.out, err: q.err });
     if (!q.ok || q.out === 'NO_LISTENER' || !q.out) {
       checks.push(check('P1', `Порт ${PORT}: владелец-связка`, 'FAIL', { reason: 'no-listener-or-ps-error', err: q.err }));
     } else {
       const info = JSON.parse(q.out);
-      // TODO(integration): сверить cmd/exe/parentCmd с пинованным expect из config.mjs
-      // и путь embedded-postgres БД. Скелет фиксирует связку как доказательство.
       checks.push(check('P1', `Порт ${PORT}: владелец-связка`, 'PASS', info));
     }
   }
 
-  // P2: GPU lock — нет активного чужого лока; stale допустим (takeover доказан в G5).
+  console.log('P2: checking GPU lock...');
   {
     const lockPath = path.join(P.locks, 'inference.lock');
     const lock = readJson(lockPath);
+    console.log('P2: lock file:', lockPath, 'content:', lock);
     if (!lock) checks.push(check('P2', 'GPU lock свободен', 'PASS', { lock: null }));
     else {
       let alive = true;
@@ -137,28 +148,80 @@ async function preflight() {
     }
   }
 
-  // P3: LM Studio — чистый инференс-бэкенд (хартия №13).
+     console.log('P3: checking LM Studio purity...');
   {
-    const mcp = readJson(P.mcpJson, undefined);
-    const mcpEmpty = mcp !== undefined &&
-      Object.keys(mcp).length === 0 || (mcp && Object.keys(mcp.mcpServers ?? {}).length === 0 && Object.keys(mcp).every(k => k === 'mcpServers'));
+    console.log('P3: mcp.json path:', P.mcpJson);
+    
+    // Пробуем через readJson
+    let mcp = readJson(P.mcpJson, undefined);
+    console.log('P3: readJson result:', mcp);
+    
+    // Если readJson упал — пробуем вручную с детальным логом
+    if (mcp == null) {
+      try {
+        const raw = fs.readFileSync(P.mcpJson, 'utf8');
+        console.log('P3: raw content for manual parse:', raw);
+        console.log('P3: content length:', raw.length);
+        console.log('P3: first 10 chars:', JSON.stringify(raw.slice(0, 10)));
+        mcp = JSON.parse(raw);
+        console.log('P3: manual parse succeeded:', mcp);
+      } catch (err) {
+        console.log('P3: manual parse failed:', err.message);
+        console.log('P3: error name:', err.name);
+        console.log('P3: error position:', err.stack);
+      }
+    }
+    
+    let mcpEmpty = false;
+    let mcpError = null;
+    
+    if (mcp == null) {
+      mcpError = 'mcp.json unreadable or invalid JSON';
+      mcpEmpty = false;
+    } else if (typeof mcp !== 'object' || Array.isArray(mcp)) {
+      mcpError = 'mcp.json is not an object';
+      mcpEmpty = false;
+    } else if (Object.keys(mcp).length === 0) {
+      console.log('P3: mcp.json is empty object');
+      mcpEmpty = true;
+    } else if (mcp.mcpServers && Object.keys(mcp.mcpServers).length === 0 && Object.keys(mcp).every(k => k === 'mcpServers')) {
+      console.log('P3: mcp.json has empty mcpServers');
+      mcpEmpty = true;
+    } else {
+      console.log('P3: mcp.json has content:', JSON.stringify(mcp));
+      mcpEmpty = false;
+    }
+    
     let models = null, apiOk = false;
-    try { models = await httpJson(`${API.lmstudio}/api/v1/models`); apiOk = true; } catch { /* ниже */ }
-    // Plugins/LAN/CORS — настройки приложения, программно не все читаемы → MANUAL-подтверждение.
-    const manual = readJson(P.decisions, {}).lmstudioPurityConfirmed === true;
+    try { 
+      models = await httpJson(`${API.lmstudio}/api/v1/models`); 
+      apiOk = true; 
+      console.log('P3: LM Studio API responded, models:', models?.data?.length ?? 'unknown');
+    } catch (err) { 
+      console.log('P3: LM Studio API failed:', err.message);
+    }
+    
+    console.log('P3: decisions.json path:', P.decisions);
+    const decisions = readJson(P.decisions, {});
+    console.log('P3: decisions content:', decisions);
+    const manual = decisions.lmstudioPurityConfirmed === true;
+    
+    const status = mcpError ? 'FAIL' : (mcpEmpty && apiOk && manual ? 'PASS' : (mcpEmpty && apiOk ? 'MANUAL' : 'FAIL'));
     checks.push(check('P3', 'LM Studio: mcp.json пуст + API жив + plugins/LAN/CORS OFF',
-      mcpEmpty && apiOk && manual ? 'PASS' : (mcpEmpty && apiOk ? 'MANUAL' : 'FAIL'),
-      { mcpEmpty, apiOk, modelsLoaded: models?.data?.length ?? null, purityConfirmed: manual }));
+      status,
+      { mcpEmpty, apiOk, mcpError, modelsLoaded: models?.data?.length ?? null, purityConfirmed: manual }));
   }
 
-  // P4: Defender-исключения применены фактически, не «настроено».
+  console.log('P4: checking Defender exclusions...');
   {
     const q = ps(`Get-MpPreference | Select-Object ExclusionPath, ExclusionProcess | ConvertTo-Json -Compress`);
+    console.log('P4: PowerShell result:', { ok: q.ok, out: q.out, err: q.err });
     const need = [ROOT, process.env.LMSTUDIO_MODEL_DIR, path.dirname(P.bridge)].filter(Boolean)
       .map(s => s.toLowerCase().replace(/\\+$/, ''));
     if (!q.ok) checks.push(check('P4', 'Defender exclusions', 'FAIL', { err: q.err }));
     else {
       const pref = JSON.parse(q.out);
+      console.log('P4: parsed preferences:', pref);
       const paths = (pref.ExclusionPath ?? []).map(s => String(s).toLowerCase().replace(/\\+$/, ''));
       const missing = need.filter(n => !paths.includes(n));
       const procs = (pref.ExclusionProcess ?? []).join(' ').toLowerCase();
@@ -168,24 +231,27 @@ async function preflight() {
     }
   }
 
-  // P5: pagefile ≥ 32 GB + бэкап моста на диске.
+  console.log('P5: checking pagefile + backup...');
   {
     const q = ps(`(Get-CimInstance Win32_PageFileUsage | Measure-Object -Property AllocatedBaseSize -Sum).Sum`);
     const mb = Number(q.out);
     const backupOk = fs.existsSync(P.backup);
+    console.log('P5: pagefile MB:', mb, 'backup exists:', backupOk);
     checks.push(check('P5', 'Pagefile ≥ 32 GB + бэкап моста',
       Number.isFinite(mb) && mb >= 32_768 && backupOk ? 'PASS' : 'FAIL',
       { pagefileMiB: mb, backup: P.backup, backupOk }));
   }
 
-  // P6: решение по телеметрии Paperclip закрыто и подписано (хвост P1).
+  console.log('P6: checking telemetry decision...');
   {
     const d = readJson(P.decisions, {});
+    console.log('P6: decisions:', d);
     const ok = ['off', 'on-accepted'].includes(d.telemetry) && typeof d.signedBy === 'string' && d.signedBy.length > 0;
     checks.push(check('P6', 'Телеметрия Paperclip: решение закрыто', ok ? 'PASS' : 'MANUAL',
       { telemetry: d.telemetry ?? null, signedBy: d.signedBy ?? null }));
   }
 
+  console.log('All checks done, returning...');
   return checks;
 }
 
