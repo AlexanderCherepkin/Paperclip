@@ -11,3 +11,4 @@ workspace/
 .locks/
 .backups/
 вложен*
+.env
