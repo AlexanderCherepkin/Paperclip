@@ -10,6 +10,7 @@ import { LlmClient } from './lib/llm.mjs';
 import { RoleManager } from './lib/roles.mjs';
 import { safeWrite } from './lib/files.mjs';
 import { validate, validateWithRetry } from './lib/validate.mjs';
+import { shouldRunVisualGate, runVisionQa } from './lib/visual-gate.mjs';
 import {
   getStatus as gitStatus,
   add as gitAdd,
@@ -496,6 +497,95 @@ async function processIssue(issue, agent) {
           }
           throw e;
         }
+      }
+    }
+  }
+
+  // 1b. Vision QA для Atlas-CSS (Playwright + Qwen4 Vision, image_min_tokens=1024)
+  const isDefaultLmStudio = /^https?:\/\/(127\.0\.0\.1|localhost):1234\/?$/i.test(LM_STUDIO_BASE_URL);
+  const visionQaActive =
+    process.env.NEXUS_VISION_QA === '1' ||
+    (process.env.NEXUS_VISION_QA !== '0' && isDefaultLmStudio);
+
+  if (
+    visionQaActive &&
+    privileges.canWriteFiles &&
+    fileActions.length > 0 &&
+    (roleName === 'css' || roleName === 'atlas-css' || shouldRunVisualGate({ labels: Array.isArray(issue.labels) ? issue.labels : [] }))
+  ) {
+    const htmlCandidate = path.join(workspaceDir, 'index.html');
+    const cssCandidate = path.join(workspaceDir, 'styles.css');
+    const hasHtml = await fs.access(htmlCandidate).then(() => true).catch(() => false);
+    if (hasHtml) {
+      try {
+        let qaRes = await runVisionQa({
+          workspaceDir,
+          htmlFilePath: htmlCandidate,
+          llmClient,
+          imageMinTokens: Number(process.env.NEXUS_VISION_MIN_TOKENS || 1024),
+          issueKey,
+          logger
+        });
+
+        // 1 цикл автоисправления styles.css при вердикте CHANGES_REQUESTED
+        if (!qaRes.ok && qaRes.verdict === 'CHANGES_REQUESTED') {
+          const hasCss = await fs.access(cssCandidate).then(() => true).catch(() => false);
+          if (hasCss) {
+            logger.warn(`[${agentName}] Vision QA requested changes on ${issueKey}; running 1 CSS fix cycle...`);
+            const currentCss = await fs.readFile(cssCandidate, 'utf8');
+            const fixMessages = [
+              {
+                role: 'system',
+                content: [
+                  `You are ${agentName} (Atlas-CSS). Fix the CSS defects reported by Vision QA.`,
+                  'Output ONLY the corrected styles.css using:',
+                  '===FILE===',
+                  'path: styles.css',
+                  'content:',
+                  '<full corrected CSS>',
+                  '===END_FILE==='
+                ].join('\n')
+              },
+              {
+                role: 'user',
+                content: `Fix the CSS defects reported by Vision QA:\n${qaRes.summary}\n\nCurrent styles.css:\n${currentCss}`
+              }
+            ];
+            const fixOut = await llmClient.chat(fixMessages, {
+              role: 'executor',
+              maxTokens: privileges.maxTokens,
+              issueKey
+            });
+            const fixActions = parseFileActions(fixOut?.content || '');
+            for (const act of fixActions) {
+              await executeFileAction(act, workspaceDir, agentName);
+            }
+            qaRes = await runVisionQa({
+              workspaceDir,
+              htmlFilePath: htmlCandidate,
+              llmClient,
+              imageMinTokens: Number(process.env.NEXUS_VISION_MIN_TOKENS || 1024),
+              issueKey,
+              logger
+            });
+          }
+        }
+
+        const qaComment = [
+          `**[Vision QA Report → ${agentName}]** (${issueKey})`,
+          '',
+          qaRes.summary,
+          '',
+          `Screenshots: ${qaRes.screenshots.map((s) => `${s.name}=${path.basename(s.path)}`).join(', ') || 'none'}`
+        ].join('\n');
+
+        await paperclipApiClient.postComment(issue.id, qaComment).catch(() => {});
+        if (issue.parentId) {
+          await paperclipApiClient.postComment(issue.parentId, qaComment).catch(() => {});
+        }
+        logger.log(`[${agentName}] Vision QA verdict for ${issueKey}: ${qaRes.verdict}`);
+      } catch (e) {
+        logger.warn(`[${agentName}] Vision QA warning on ${issueKey}: ${e.message}`);
       }
     }
   }

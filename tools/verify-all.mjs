@@ -15,7 +15,8 @@ const STEPS = [
   { name: 'Gate G6.2.1: Games-Engineer', script: 'tools/test-g6-games.mjs' },
   { name: 'Gate G6.2.2: Deepened DBA Skill', script: 'tools/test-g6-dba.mjs' },
   { name: 'Gate G6.2.3: DevOps Bridge Functions', script: 'tools/test-g6-devops.mjs' },
-  { name: 'Gate G6.2.4: Jira Connector', script: 'tools/test-g6-jira.mjs' }
+  { name: 'Gate G6.2.4: Jira Connector', script: 'tools/test-g6-jira.mjs' },
+  { name: 'Gate G8.2.1: Vision QA (Atlas-CSS)', script: 'tools/test-g8-vision.mjs' }
 ];
 
 function runNode(args) {
