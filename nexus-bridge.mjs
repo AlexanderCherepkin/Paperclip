@@ -225,47 +225,65 @@ async function getPendingIssues() {
 }
 
 // ─── Read-only workspace snapshot for Nexus-Auditor ─────────────────────────
-async function collectWorkspaceSnapshot(workspaceDir, maxTotalChars = 12000) {
+async function collectWorkspaceSnapshot(workspaceDir, maxTotalChars = 48000, perFileChars = 12000) {
   const chunks = [];
   let totalChars = 0;
+  const files = [];
 
   async function walk(dir, relPrefix = '') {
-    if (totalChars >= maxTotalChars) return;
     let entries;
     try {
       entries = await fs.readdir(dir, { withFileTypes: true });
     } catch {
       return;
     }
-
     for (const entry of entries) {
-      if (totalChars >= maxTotalChars) break;
       if (entry.name === '.git' || entry.name === 'node_modules') continue;
       const fullPath = path.join(dir, entry.name);
       const relPath = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
-
       if (entry.isDirectory()) {
         await walk(fullPath, relPath);
       } else if (entry.isFile()) {
-        try {
-          const raw = await fs.readFile(fullPath, 'utf8');
-          const sanitized = sanitizeValue(raw, { role: 'user' });
-          const slice = sanitized.slice(0, Math.max(0, maxTotalChars - totalChars));
-          chunks.push(`--- FILE: ${relPath} ---\n${slice}`);
-          totalChars += slice.length;
-        } catch {
-          // skip unreadable or binary files
-        }
+        files.push({ fullPath, relPath });
       }
     }
   }
 
   await walk(workspaceDir);
+  files.sort((a, b) => a.relPath.localeCompare(b.relPath));
+  const quota = Math.max(500, Math.min(perFileChars, Math.floor(maxTotalChars / Math.max(1, files.length))));
+  for (const { fullPath, relPath } of files) {
+    if (totalChars >= maxTotalChars) break;
+    try {
+      const raw = await fs.readFile(fullPath, 'utf8');
+      const sanitized = sanitizeValue(raw, { role: 'user' });
+      const budget = Math.min(quota, maxTotalChars - totalChars);
+      let slice;
+      if (sanitized.length <= budget) {
+        slice = sanitized;
+      } else {
+        const head = Math.floor(budget * 0.6);
+        const tail = budget - head;
+        const omitted = sanitized.length - budget;
+        slice = sanitized.slice(0, head) +
+          `\n[TRUNCATED middle: ${omitted} chars omitted, file total ${sanitized.length} chars]\n` +
+          sanitized.slice(sanitized.length - tail);
+      }
+      chunks.push(`--- FILE: ${relPath} ---\n${slice}`);
+      totalChars += slice.length;
+    } catch {
+      // skip unreadable or binary files
+    }
+  }
   return chunks.join('\n\n');
 }
 
 // ─── GPU Lock helper with bounded wait for child processes ──────────────────
-async function acquireGpuLockWithWait(owner, reason, maxWaitMs = 90000) {
+async function acquireGpuLockWithWait(
+  owner,
+  reason,
+  maxWaitMs = config.TOTAL_TIMEOUT_EXECUTOR_MS || 600000
+) {
   const deadline = Date.now() + maxWaitMs;
   while (true) {
     const lock = new GpuLock({
@@ -307,7 +325,7 @@ async function processIssue(issue, agent) {
     canUpdateIssues: true,
     canWriteFiles: !isDirectorDefault,
     canDeploy: isDirectorDefault,
-    maxTokens: isDirectorDefault ? 12288 : 8192
+    maxTokens: 12288
   };
 
   try {
@@ -418,18 +436,21 @@ async function processIssue(issue, agent) {
 
   let llmOutput = '';
   try {
-            const response = await llmClient.chat(messages, {
+    const isAuditor = String(roleName).toLowerCase().includes('auditor') || String(agentName).toLowerCase().includes('auditor');
+    const estPromptTokens = Math.ceil(JSON.stringify(messages).length / 3);
+    const roleMaxTokens = isAuditor ? 3072 : Math.min(privileges.maxTokens || 8192, 12288);
+    const safeMaxTokens = Math.max(1024, Math.min(roleMaxTokens, (config.CONTEXT_TOKENS || 16384) - estPromptTokens - 1024));
+    const response = await llmClient.chat(messages, {
       role: roleName === 'director' ? 'director' : 'executor',
-      maxTokens: privileges.maxTokens,
+      maxTokens: safeMaxTokens,
+      firstTokenTimeoutMs: isAuditor ? (config.FIRST_TOKEN_AUDITOR_MS || 240000) : undefined,
       signal: abortController.signal,
-      onChunk: (chunk) => {
-        llmOutput += chunk;
+      onChunk: () => {
         watchdog?.recordActivity();
       },
-      // ← Добавь эти три строки:
       runId: issueKey,
       issueKey: issueKey,
-      warm: Boolean(processIssue._warmed),
+      warm: Boolean(processIssue._warmed)
     });
     processIssue._warmed = true;
 
@@ -610,13 +631,20 @@ function buildContext(
 
   let roleInstructions;
   if (privileges.canWriteFiles) {
+    const resolvedWsDir =
+      extractParentDir(issue?.description || '') ||
+      path.join(ROOT_DIR, 'workspace', issue?.identifier || issue?.id || 'default');
+    const wsFolder = path.basename(resolvedWsDir);
     roleInstructions = [
-      '- To create/update a file inside workspace, output:',
+      `- Active workspace root is workspace/${wsFolder}. Output EVERY requested file completely.`,
+      '- To create/update a file inside this workspace root, output:',
       '===FILE===',
       'path: relative/path/to/file.ext',
       'content:',
       '<file content>',
-      '===END_FILE==='
+      '===END_FILE===',
+      '- Use plain relative paths (e.g. index.html, data.js, app.js, styles.css) WITHOUT workspace/ or NEX-... prefixes.',
+      '- Keep each file clean and concise (~80-160 lines) so all requested files fit completely in one response.'
     ];
   } else if (roleName === 'auditor') {
     roleInstructions = [
@@ -680,10 +708,15 @@ function parseFileActions(llmOutput) {
 }
 
 async function executeFileAction(action, workspaceDir, agentName) {
-  if (action.type !== 'write-file') return;
+    if (action.type !== 'write-file') return;
 
-  await safeWrite(workspaceDir, action.path, action.content);
-  const fullPath = path.join(workspaceDir, action.path);
+    const normalizedRelPath = String(action.path || '')
+      .trim()
+      .replace(/^(?:\.[\\/]+)+/, '')
+      .replace(/^(?:(?:workspace|NEX-\d+)[\\/]+)+/i, '');
+
+    await safeWrite(workspaceDir, normalizedRelPath, action.content);
+    const fullPath = path.join(workspaceDir, normalizedRelPath);
 
   await validateWithRetry(
     fullPath,
@@ -755,13 +788,35 @@ async function pollAndProcess() {
   };
   const agentName = agent.name || agent.id;
 
+  // Для аудитора дожидаемся завершения соседних дочерних задач до захвата GPU
+  if (agentName.toLowerCase().includes('auditor') && issue.parentId) {
+    await new Promise((r) => setTimeout(r, 2500));
+    const barrierDeadline = Date.now() + (config.TOTAL_TIMEOUT_EXECUTOR_MS || 600000);
+    while (Date.now() < barrierDeadline) {
+      const allIssues = await paperclipApiClient.listIssues(resolvedCompanyId).catch(() => []);
+      const pendingSiblings = Array.isArray(allIssues)
+        ? allIssues.filter(
+            (s) =>
+              s.parentId === issue.parentId &&
+              s.id !== issue.id &&
+              !['done', 'cancelled', 'blocked'].includes(s.status)
+          )
+        : [];
+      if (pendingSiblings.length === 0) break;
+      logger.log(
+        `[${agentName}] Waiting for ${pendingSiblings.length} sibling task(s) before audit of ${issueKey}...`
+      );
+      await new Promise((r) => setTimeout(r, 2500));
+    }
+  }
+
   // Захват GPU lock строго на время выполнения одного тикета
   let lock;
   try {
     lock = await acquireGpuLockWithWait(
       agentName,
       `issue:${issueKey}`,
-      IS_ONE_SHOT ? 90000 : 0
+      IS_ONE_SHOT ? (config.TOTAL_TIMEOUT_EXECUTOR_MS || 600000) : 0
     );
     activeGpuLock = lock;
   } catch (e) {
