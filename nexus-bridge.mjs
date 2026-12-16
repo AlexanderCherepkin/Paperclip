@@ -441,8 +441,11 @@ async function processIssue(issue, agent) {
     const estPromptTokens = Math.ceil(JSON.stringify(messages).length / 3);
     const roleMaxTokens = isAuditor ? 3072 : Math.min(privileges.maxTokens || 8192, 12288);
     const safeMaxTokens = Math.max(1024, Math.min(roleMaxTokens, (config.CONTEXT_TOKENS || 16384) - estPromptTokens - 1024));
+    const isDirectorRole = roleName === 'director';
     const response = await llmClient.chat(messages, {
-      role: roleName === 'director' ? 'director' : 'executor',
+      role: isDirectorRole ? 'director' : 'executor',
+      reasoning: isDirectorRole ? 'on' : 'off',
+      preserveReasoning: false,
       maxTokens: safeMaxTokens,
       firstTokenTimeoutMs: isAuditor ? (config.FIRST_TOKEN_AUDITOR_MS || 240000) : undefined,
       signal: abortController.signal,
@@ -454,6 +457,9 @@ async function processIssue(issue, agent) {
       warm: Boolean(processIssue._warmed)
     });
     processIssue._warmed = true;
+    if (isDirectorRole && response.reasoning) {
+      logger.log(`[${agentName}] Director reasoning captured (${response.reasoning.length} chars; --no-reasoning-preserve)`);
+    }
 
     watchdog.recordActivity();
 
