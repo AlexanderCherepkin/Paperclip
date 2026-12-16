@@ -12,3 +12,6 @@ workspace/
 .backups/
 вложен*
 .env
+
+backups/
+check-keys.sh
