@@ -25,7 +25,9 @@ import {
   filterValidDelegates,
   delegateTask,
   onChildDone,
-  extractParentDir
+  extractParentDir,
+  buildDelegationTools,
+  extractDelegations
 } from './lib/delegate.mjs';
 import {
   readMemory,
@@ -436,16 +438,22 @@ async function processIssue(issue, agent) {
   watchdog.start();
 
   let llmOutput = '';
+  let llmToolCalls = [];
   try {
     const isAuditor = String(roleName).toLowerCase().includes('auditor') || String(agentName).toLowerCase().includes('auditor');
     const estPromptTokens = Math.ceil(JSON.stringify(messages).length / 3);
     const roleMaxTokens = isAuditor ? 3072 : Math.min(privileges.maxTokens || 8192, 12288);
     const safeMaxTokens = Math.max(1024, Math.min(roleMaxTokens, (config.CONTEXT_TOKENS || 16384) - estPromptTokens - 1024));
     const isDirectorRole = roleName === 'director';
+    const specialistTargets = privileges.canCreateIssues
+      ? cachedAgents.filter((a) => a.name !== agentName)
+      : [];
+    const delegationTools = specialistTargets.length > 0 ? buildDelegationTools(specialistTargets) : null;
     const response = await llmClient.chat(messages, {
       role: isDirectorRole ? 'director' : 'executor',
       reasoning: isDirectorRole ? 'on' : 'off',
       preserveReasoning: false,
+      ...(delegationTools ? { tools: delegationTools, toolChoice: 'auto' } : {}),
       maxTokens: safeMaxTokens,
       firstTokenTimeoutMs: isAuditor ? (config.FIRST_TOKEN_AUDITOR_MS || 240000) : undefined,
       signal: abortController.signal,
@@ -470,8 +478,9 @@ async function processIssue(issue, agent) {
       }
     } else if (typeof response === 'string') {
       llmOutput = response;
-    } else if (response?.content) {
-      llmOutput = response.content;
+    } else if (response && typeof response === 'object') {
+      llmOutput = response.content || '';
+      llmToolCalls = Array.isArray(response.toolCalls) ? response.toolCalls : [];
     }
   } catch (e) {
     logger.error(`[${agentName}] LLM failed for ${issueKey}: ${e.message}`);
@@ -624,7 +633,11 @@ async function processIssue(issue, agent) {
   // 4. Делегирование дочерних задач (===DELEGATE: AgentName | Task===)
   let delegatedCount = 0;
   try {
-    const rawMarkers = parseDelegateMarkers(llmOutput);
+    const rawMarkers = extractDelegations({ content: llmOutput, toolCalls: llmToolCalls });
+    if (rawMarkers.length > 0) {
+      const sources = [...new Set(rawMarkers.map((m) => m.source))].join(',');
+      logger.log(`[${agentName}] Extracted ${rawMarkers.length} delegation(s) via [${sources}]`);
+    }
     if (rawMarkers.length > 0) {
       if (!privileges.canCreateIssues) {
         logger.warn(
@@ -771,8 +784,8 @@ function buildContext(
     ...roleInstructions,
     ...(privileges.canCreateIssues
       ? [
-          `- To delegate a subtask to an available specialist (${availableTargets}), output:`,
-          '===DELEGATE: ExactAgentName | Clear task description==='
+          `- To delegate subtasks to available specialists (${availableTargets}), prefer calling the native tool delegate_subtask(assigneeName, taskDescription) for each specialist.`,
+          '- Fallback formats (if tool calling is unavailable): JSON {"delegations":[{"assigneeName":"ExactAgentName","taskDescription":"..."}]} or ===DELEGATE: ExactAgentName | Clear task description==='
         ]
       : []),
     '- Optional memory note: ===MEMORY=== concise finding ===END_MEMORY===',
