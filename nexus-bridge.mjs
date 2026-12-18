@@ -143,6 +143,21 @@ const paperclipApiClient = {
       body: JSON.stringify({ body })
     });
   },
+  async listComments(issueId) {
+    // CONTRACTS.md: GET /api/issues/{id}/comments -> list[comment], DESC.
+    // Нормализация authorAgentId -> authorName для lib/autoclose.mjs.
+    const list = await paperclipFetch(`/api/issues/${issueId}/comments`);
+    if (!Array.isArray(list)) return [];
+    return list
+      .filter((c) => c && !c.deletedAt)
+      .map((c) => ({ ...c, authorName: cachedAgents.find((a) => a.id === c.authorAgentId)?.name ?? null }));
+  },
+  async listChildren(parentId) {
+    // Маршрута детей в CONTRACTS.md нет -> фильтрация listIssues по parentId.
+    if (!resolvedCompanyId) return [];
+    const issues = await paperclipApiClient.listIssues(resolvedCompanyId);
+    return Array.isArray(issues) ? issues.filter((i) => i && i.parentId === parentId) : [];
+  },
   async checkoutIssue(issueId, agentId, expectedStatuses) {
     return paperclipFetch(`/api/issues/${issueId}/checkout`, {
       method: 'POST',
@@ -643,8 +658,9 @@ async function processIssue(issue, agent) {
 
   // 4. Делегирование дочерних задач (===DELEGATE: AgentName | Task===)
   let delegatedCount = 0;
+  let rawMarkers = [];
   try {
-    const rawMarkers = extractDelegations({ content: llmOutput, toolCalls: llmToolCalls });
+    rawMarkers = extractDelegations({ content: llmOutput, toolCalls: llmToolCalls });
     if (rawMarkers.length > 0) {
       const sources = [...new Set(rawMarkers.map((m) => m.source))].join(',');
       logger.log(`[${agentName}] Extracted ${rawMarkers.length} delegation(s) via [${sources}]`);
@@ -681,6 +697,61 @@ async function processIssue(issue, agent) {
     }
   } catch (e) {
     logger.error(`[${agentName}] Delegation error on ${issueKey}: ${e.message}`);
+  }
+
+  // R9 (G8.1-final / narration-guard): если директор заявил делегирование, но 0 детей создано — retry с маркерным форматом.
+  const claimedDelegation = /\b(delegat|assign|handoff)\w*/i.test(llmOutput);
+  if (rawMarkers.length === 0 && delegatedCount === 0 && claimedDelegation && privileges.canCreateIssues) {
+    logger.warn(`[${agentName}] R9: claimed delegation but 0 children — retrying with marker format`);
+    const repairSystem = `CRITICAL: You must delegate using the format:
+===DELEGATE: AgentName | Task description===
+Example:
+===DELEGATE: Alias-frontend | Create index.html===
+Do NOT just describe what you would do — call the tool or emit the marker.
+Available agents: ${specialistTargets.map(a => a.name).join(", ")}`;
+    const repairMessages = [
+      { role: "system", content: repairSystem },
+      { role: "user", content: issue.description || issue.title }
+    ];
+    try {
+      const repairResponse = await llmClient.chat(repairMessages, {
+        role: isDirectorRole ? "director" : "executor",
+        reasoning: "off",
+        preserveReasoning: false,
+        maxTokens: safeMaxTokens,
+        firstTokenTimeoutMs: isAuditor ? (config.FIRST_TOKEN_AUDITOR_MS || 240000) : undefined,
+        signal: abortController.signal,
+        onChunk: () => watchdog?.recordActivity(),
+        runId: issueKey + "-repair",
+        issueKey: issueKey
+      });
+      let repairOutput = "";
+      if (repairResponse && typeof repairResponse[Symbol.asyncIterator] === "function") {
+        for await (const chunk of repairResponse) repairOutput += typeof chunk === "string" ? chunk : (chunk?.content || "");
+      } else if (typeof repairResponse === "string") repairOutput = repairResponse;
+      else if (repairResponse && typeof repairResponse === "object") repairOutput = repairResponse.content || "";
+      const repairMarkers = extractDelegations({ content: repairOutput, toolCalls: [] });
+      if (repairMarkers.length > 0) {
+        const validRepair = filterValidDelegates(repairMarkers, cachedAgents);
+        for (const marker of validRepair) {
+          const child = await delegateTask(paperclipApiClient, {
+            companyId: resolvedCompanyId,
+            parentIssueId: issue.id,
+            assigneeName: marker.assigneeName,
+            taskDescription: marker.taskDescription,
+            parentDir: workspaceDir,
+            parentIssue: issue
+          });
+          delegatedCount++;
+          logger.log(`[${agentName}] R9 repair: delegated ${child.identifier || child.id} -> ${marker.assigneeName}`);
+        }
+      }
+      if (delegatedCount === 0) {
+        throw new Error("R9 repair failed: still 0 children after retry (claimed delegation)");
+      }
+    } catch (e) {
+      throw new Error(`R9 narration-guard: ${e.message}`);
+    }
   }
 
   // 5. Приватный отчёт аудитора директору в комментарии

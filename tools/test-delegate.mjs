@@ -121,7 +121,10 @@ const test = async (name, fn) => {
   await test("onChildDone пробуждает parent в in_review", async () => {
     let wokenParentId = null;
     const mockApi = {
-      getIssue: async (id) => ({ id, status: "in_progress" }),
+      getIssue: async (id) => ({ id, status: "in_progress", createdByUserId: "local-board" }),
+      listChildren: async () => [],
+      listComments: async () => [],
+      postComment: async () => ({}),
       updateIssueStatus: async (id, status) => {
         if (status === "in_review") wokenParentId = id;
       },
@@ -139,6 +142,52 @@ const test = async (name, fn) => {
     const result = await onChildDone(mockApi, { id: "child-1", parentId: "parent-1" });
     if (!result.skipped) throw new Error("should be skipped");
     if (result.reason !== "parent_terminal") throw new Error("wrong reason");
+  });
+
+  // === R8 (G8.1-final): fail-closed автозакрытие ===
+
+  await test("R8: allDone + audit PASS -> closed", async () => {
+    const events = [];
+    const mockApi = {
+      getIssue: async (id) => ({ id, key: "NEX-88", status: "in_review", createdByUserId: "local-board" }),
+      listChildren: async () => [{ id: "c1", status: "done" }, { id: "c2", status: "done" }],
+      listComments: async () => [{ authorName: "Nexus-Auditor", authorType: "agent", createdAt: "2026-12-18T10:00:00Z", body: "Вердикт: PASS" }],
+      postComment: async (id, body) => { events.push(["post", id, body]); },
+      updateIssueStatus: async (id, status) => { events.push(["status", id, status]); },
+    };
+    const result = await onChildDone(mockApi, { id: "child-1", parentId: "parent-1" });
+    if (!result.closed) throw new Error("not closed: " + JSON.stringify(result));
+    const pi = events.findIndex((e) => e[0] === "post");
+    const si = events.findIndex((e) => e[0] === "status");
+    if (pi < 0) throw new Error("протокол не записан");
+    if (si <= pi) throw new Error("done ДО протокола (CT-7 сломан)");
+    if (!events[pi][2].includes("workspace/NEX-88/")) throw new Error("нет рабочей директории");
+  });
+
+  await test("R8: allDone + CHANGES_REQUESTED -> woken+escalate", async () => {
+    const mockApi = {
+      getIssue: async (id) => ({ id, key: "NEX-88", status: "in_review", createdByUserId: "local-board" }),
+      listChildren: async () => [{ id: "c1", status: "done" }],
+      listComments: async () => [{ authorName: "Nexus-Auditor", createdAt: "2026-12-18T10:00:00Z", body: "Вердикт: CHANGES_REQUESTED" }],
+      postComment: async () => ({}),
+      updateIssueStatus: async () => ({}),
+    };
+    const result = await onChildDone(mockApi, { id: "child-1", parentId: "parent-1" });
+    if (result.closed) throw new Error("CHANGES_REQUESTED закрыл тикет");
+    if (!result.escalate) throw new Error("fail-closed не сработал");
+  });
+
+  await test("R8: нет вердикта аудитора -> woken+escalate", async () => {
+    const mockApi = {
+      getIssue: async (id) => ({ id, key: "NEX-88", status: "in_review", createdByUserId: "local-board" }),
+      listChildren: async () => [{ id: "c1", status: "done" }],
+      listComments: async () => [],
+      postComment: async () => ({}),
+      updateIssueStatus: async () => ({}),
+    };
+    const result = await onChildDone(mockApi, { id: "child-1", parentId: "parent-1" });
+    if (result.closed) throw new Error("закрыл без вердикта");
+    if (!result.escalate || result.reason !== "audit_verdict_missing") throw new Error("reason: " + result.reason);
   });
 
   await test("onChildDone возвращает null без parentId", async () => {

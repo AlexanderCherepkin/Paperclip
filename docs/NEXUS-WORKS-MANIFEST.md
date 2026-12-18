@@ -26,9 +26,14 @@ Nexus Works — локальная мультиагентная фабрика �
 - Горизонты (не блокируют): Vision Atlas-CSS (--image-min-tokens 1024), нативный tool-use, structured output JSON для делегирования, RAM 64 GB → ctx 32k, per-request reasoning ON для директора (с --no-reasoning-preserve), headless-служба LM Studio, mmap A/B (--load-mode none), semantic search MEMORY.md через Nomic Embed.
 - P1-хвост / нюансы: Defender-исключения (из-под админа), переключатель телеметрии Paperclip в Settings, скрин раскрытого Chat Template, проверка «4 загрузки 13.12 — вручную или само», скрины Resource Widget и Task Manager GPU (dedicated vs shared) на sustain-4096.
 
-## 4. Хартия инвариантов v2 (13 заповедей — строго соблюдаем)
+## 4. Хартия инвариантов v3 (13 заповедей — строго соблюдаем; v2 -> v3: только инвариант 2, G8.1-final)
 1. Сортировка createdAt + идемпотентность wake.
-2. Родитель in_review, done — только дети, приёмка — человек.
+2. (v3, 2026-12-18, G8.1-final) Родитель → done автоматически ТОЛЬКО при:
+   дети существуют ∧ все дети done ∧ последний вердикт Nexus-Auditor = PASS.
+   Нет вердикта / CHANGES_REQUESTED / ошибка API → in_review + эскалация (fail-closed).
+   Протокол-комментарий пишется ДО перевода в done (CT-7: done-тикет не пробуждается).
+   Правки после автозакрытия — новый тикет с PARENT_DIR workspace/<KEY>/ или reopen через UI.
+   Приёмка артефакта (PR/деплой) — человек.
 3. Один небundled-скилл на роль, программно.
 4. Песочница нерушима (Windows-hardened), секреты — никогда в логах/remote, очистка в finally.
 5. Владение процессами по связке (PID+порт+cwd+родитель+БД), не по имени.
@@ -58,4 +63,4 @@ Nexus Works — локальная мультиагентная фабрика �
   - **G4** (Арсенал и гейты) — закрыт (6/6 + `ALL FACTORY GATES GREEN`): `lib/cloud-deploy.mjs`, `lib/deploy.mjs` (wrangler 4.171.0 + Miniflare), `lib/validate.mjs`, `lib/visual-gate.mjs`, `tools/windows-doctor.ps1`, `tools/verify-all.mjs`.
 - **Текущая фаза:** **Фаза 5 — Regression + Chaos («Hello, Internet», Гейт G5)**.
 - **Последующие фазы:** Фаза 6 (Phaser E2E по скиллу, Games-агент, DBA, DevOps, Jira, очередь N тикетов, Гейт G6) и Горизонты.
-- **13 инвариантов:** createdAt + идемпотентность wake; родитель in_review / дети done / приёмка — человек; 1 скилл на роль программно; песочница + секреты вне логов + finally; владение процессами по связке; контрольные мутации; без --force в main; 1 GPU-генерация кросс-процессно; код > документации; единый источник инструкций и verify; маркеры только из assistant; таймауты от физики; LM Studio = чистый инференс.
+- **13 инвариантов:** createdAt + идемпотентность wake; автозакрытие родителя при allDone+audit-PASS (Хартия v3); 1 скилл на роль программно; песочница + секреты вне логов + finally; владение процессами по связке; контрольные мутации; без --force в main; 1 GPU-генерация кросс-процессно; код > документации; единый источник инструкций и verify; маркеры только из assistant; таймауты от физики; LM Studio = чистый инференс.

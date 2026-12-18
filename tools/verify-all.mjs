@@ -7,6 +7,8 @@ const STEPS = [
   { name: 'Syntax check (bridge + lib)', args: ['--check', 'nexus-bridge.mjs'] },
   { name: 'Unit: sanitize', script: 'tools/test-sanitize.mjs' },
   { name: 'Unit: watchdog', script: 'tools/test-watchdog.mjs' },
+  { name: 'Unit: delegate', script: 'tools/test-delegate.mjs' },
+  { name: 'Unit: autoclose (G8.1-final / R8)', script: 'tools/test-autoclose.mjs' },
   { name: 'Gate G2: Red mutations', script: 'tools/test-g2-mutations.mjs' },
   { name: 'Gate G3: Swarm dry-run', script: 'tools/test-g3-dryrun.mjs' },
   { name: 'Gate G4: Arsenal & Gates', script: 'tools/test-g4-gates.mjs' },
