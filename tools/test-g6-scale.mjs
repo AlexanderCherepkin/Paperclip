@@ -389,7 +389,10 @@ async function verifyBridgeImmutability() {
 
     const libFiles = await fs.readdir(path.join(BACKUP_DIR, 'lib'));
     for (const file of libFiles) {
-      if (['roles.mjs', 'sanitize.mjs', 'delegate.mjs', 'visual-gate.mjs', 'llm.mjs', 'memory.mjs'].includes(file)) continue;
+      // G12.0 (2026-12-18): config.mjs (NEXUS_WORKER_ID → per-worker LOCK_FILE)
+      // и gpu-lock.mjs (читает LOCK_* из config, +static isHeld) — намеренные правки.
+      if (['roles.mjs', 'sanitize.mjs', 'delegate.mjs', 'visual-gate.mjs', 'llm.mjs', 'memory.mjs',
+           'config.mjs', 'gpu-lock.mjs'].includes(file)) continue;
       const nowHash = await sha256File(path.join(ROOT_DIR, 'lib', file));
       const bakHash = await sha256File(path.join(BACKUP_DIR, 'lib', file));
       assert.equal(nowHash, bakHash, `lib/${file} must remain untouched since pre-phase6`);
