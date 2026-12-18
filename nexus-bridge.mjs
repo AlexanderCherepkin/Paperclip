@@ -479,7 +479,7 @@ async function processIssue(issue, agent) {
       role: isDirectorRole ? 'director' : 'executor',
       reasoning: isDirectorRole ? 'on' : 'off',
       preserveReasoning: false,
-      ...(delegationTools ? { tools: delegationTools, toolChoice: 'auto' } : {}),
+      ...(delegationTools ? { tools: delegationTools, toolChoice: 'required' } : {}),
       maxTokens: safeMaxTokens,
       firstTokenTimeoutMs: isAuditor ? (config.FIRST_TOKEN_AUDITOR_MS || 240000) : undefined,
       signal: abortController.signal,
@@ -866,7 +866,7 @@ function buildContext(
     ...roleInstructions,
     ...(privileges.canCreateIssues
       ? [
-          `- To delegate subtasks to available specialists (${availableTargets}), prefer calling the native tool delegate_subtask(assigneeName, taskDescription) for each specialist.`,
+          `- CRITICAL: To delegate subtasks to available specialists (${availableTargets}), you MUST call the delegate_subtask tool for each specialist. Never respond with prose like "I have delegated" — always invoke the tool.`,
           '- Fallback formats (if tool calling is unavailable): JSON {"delegations":[{"assigneeName":"ExactAgentName","taskDescription":"..."}]} or ===DELEGATE: ExactAgentName | Clear task description==='
         ]
       : []),
