@@ -2,26 +2,46 @@
   "schema": "nexus-llm-profile/v1",
   "server_url": "http://127.0.0.1:1234",
   "api_model_id": "my models",
+  "lm_studio_version": "0.4.31+1",
   "engine": "llama.cpp",
-  "engine_version": "v2.86.1",
+  "engine_version": "v2.87.1",
+  "engine_backend": "llama.cpp-win-x86_64-nvidia-cuda13-avx2-2.87.1",
   "engine_auto_update": false,
   "preset": "nexus-factory-v1 (local, not Hub)",
-  "headless_service": false,
+  "headless_service": true,
   "model_file": "Qwen4-35B-A3B-Q4_K_M.gguf",
   "model_size_gib": 34.44,
   "architecture": "qwen4exp",
-  "moe": { "total_params_b": 35, "active_params_b": 3, "experts_per_token": 8, "force_experts_cpu_layers": 41 },
+  "moe": {
+    "total_params_b": 35,
+    "active_params_b": 3,
+    "experts_per_token": 8,
+    "force_experts_cpu_layers": 52,
+    "force_experts_cpu_layers_g0_2026_12_14": 41,
+    "cpu_expert_layers_ratio": 1
+  },
   "quantization": "Q4_K_M",
-  "mmproj": "mmproj-Qwen4-35B-A3B-BF16.gguf (auto-loaded; vision unused)",
+  "mmproj": "mmproj-Qwen4-35B-A3B-BF16.gguf (auto-loaded; Vision QA enabled per G8.2.1)",
+  "embedding_model": {
+    "id": "text-embedding-nomic-embed-text-v1.5",
+    "size_mib": 80.21,
+    "context_length": 2048,
+    "threads_cpu": 24,
+    "always_loaded": false,
+    "note": "on-demand; loaded during Baseline A runs, not loaded in lms ps check on 2026-12-18"
+  },
   "load": {
     "context_length": 16384,
-    "gpu_offload_requested": 41,
+    "gpu_offload_requested": 999999,
+    "gpu_offload_cli_flags": "--n-gpu-layers 999999 --n-cpu-moe 52 --main-gpu 0 --split-mode layer --tensor-split 0",
     "limit_offload_to_dedicated": true,
-    "gpu_offload_effective": "verify via Task Manager; may be auto-reduced",
+    "gpu_offload_effective": "5119/12227 MiB VRAM used (6826 MiB free) in LM Studio mmap mode (2026-12-18, with nomic loaded)",
     "kv_cache_quant": "Q8_0",
     "offload_kv_to_gpu": true,
     "flash_attention": true,
     "mmap": true,
+    "load_mode": "mmap",
+    "load_mode_ab_decision": "keep mmap; --load-mode none rejected on 2026-12-18 (PrivateGB 26.88 GB, CommitFreeGB 7.39 GB, VRAM +3434 MiB, no warm gain)",
     "mlock": false,
     "on_demand_tensor_loading": "auto",
     "unified_kv_cache": true,
@@ -30,15 +50,22 @@
     "eval_batch_size": 2048,
     "physical_batch_size": 512,
     "parallel": 1,
-    "speculative": { "type": "MTP", "max_draft": 2, "min_draft": 0, "min_continue_probability": 0.5 }
+    "speculative": {
+      "type": "MTP",
+      "cli_type": "draft-mtp",
+      "max_draft": 2,
+      "min_draft": 0,
+      "min_continue_probability": 0.5
+    }
   },
   "inference": {
     "temperature": 0.5,
     "top_p": 0.95,
     "top_k": 20,
     "min_p": 0.05,
-    "repetition_penalty": 1.0,
+    "repetition_penalty": 1,
     "reasoning": "off",
+    "reasoning_director_per_request": "on (with --no-reasoning-preserve, G8.2.2)",
     "reasoning_preserve_rule": "if thinking ever enabled: add --no-reasoning-preserve",
     "max_tokens_executor": 8192,
     "max_tokens_director": 12288
@@ -47,18 +74,164 @@
     "first_token_ms": 60000,
     "idle_ms": 90000,
     "total_ms_executor": 600000,
-    "total_ms_director": 900000
+    "total_ms_director": 900000,
+    "note": "retained due to cold floor 9.34-33.68 tok/s and cold prefill 67 tok / 33.6s"
   },
   "measured": {
-    "date": "2026-12-14",
-    "runs": 3,
-    "cold": { "ping_ttft_ms": 4400, "prefill_8k_ttft_ms": 26400 },
-    "warm": { "ping_ttft_ms": [300, 400], "prefill_8k_ttft_ms": [200, 400] },
-    "decode_1024_tps": [26.3, 33.0, 30.2],
-    "sustain_4096_tps": [30.6, 30.4, 26.4],
+    "date": "2026-12-18",
+    "baseline": "Baseline A (cuda13-avx2-2.87.1, --load-mode mmap, PID 9340, nomic-embed loaded)",
+    "runs": 4,
+    "bench_prefill_metric_note": "tools/bench-llm.mjs 'prefill-8k' sends 2820 prompt tokens (2819 in Variant B); real ~6.2k test is tools/bench-warm-8k.mjs (6249 tok on 2026-12-15)",
+    "cold": {
+      "task0_prefill_67tok_ms": 33590,
+      "task0_prefill_tps": 1.99,
+      "task0_decode_30tok_tps": 9.34,
+      "task17_decode_216tok_tps": 33.68,
+      "run1_prefill_2820tok_ms": 10950,
+      "run1_prefill_2820tok_tps": 257.54,
+      "run1_ping_ttft_ms": 800
+    },
+    "warm": {
+      "ping_ttft_ms": [
+        200,
+        500
+      ],
+      "kv_hit_4tok_ms": [
+        86,
+        172
+      ]
+    },
+    "decode_1024_tps": [
+      37.67,
+      52.86,
+      55.12,
+      57.39
+    ],
+    "decode_1024_mtp_acc": [
+      0.84218,
+      0.84218,
+      0.85794,
+      0.86231
+    ],
+    "decode_1024_mtp_mean_len": [
+      2.56,
+      2.56,
+      2.56,
+      2.59
+    ],
+    "sustain_4096_tps": [
+      47.47,
+      50.38,
+      52.05,
+      54.03
+    ],
+    "sustain_4096_tokens": [
+      4073,
+      4096,
+      4096,
+      4096
+    ],
+    "sustain_4096_mtp_acc": [
+      0.82698,
+      0.83375,
+      0.84624,
+      0.86812
+    ],
+    "sustain_4096_mtp_mean_len": [
+      2.44,
+      2.42,
+      2.45,
+      2.52
+    ],
     "planning_tps_conservative": 26.4,
-    "warmup_speedup_prefill": 132,
-    "notes": "run 3 had background music + thermal drift; planning uses worst sustained"
+    "notes": "Warm Run 4 exceeds G0 peak by +73.9% decode-1024 and +76.6% sustain-4096; full-profile comparison, not isolated CUDA 13 compiler delta. Conservative planning_tps kept at 26.4 from G0 due to cold floor.",
+    "previous_g0_2026_12_14": {
+      "engine_version": "v2.86.1",
+      "cold_ping_ttft_ms": 4400,
+      "cold_prefill_8k_ttft_ms": 26400,
+      "warm_ping_ttft_ms": [
+        300,
+        400
+      ],
+      "warm_prefill_8k_ttft_ms": [
+        200,
+        400
+      ],
+      "decode_1024_tps": [
+        26.3,
+        33,
+        30.2
+      ],
+      "sustain_4096_tps": [
+        30.6,
+        30.4,
+        26.4
+      ],
+      "warmup_speedup_prefill": 132
+    },
+    "ab_variant_b_load_mode_none": {
+      "date": "2026-12-18",
+      "pid": 28072,
+      "port": 1235,
+      "verdict": "rejected",
+      "load_sec": 23.75,
+      "cold_prefill_2819tok_ms": 7496.28,
+      "cold_prefill_2819tok_tps": 376.05,
+      "decode_1024_tps": [
+        48.83,
+        48.93
+      ],
+      "decode_1024_mtp_acc": [
+        0.80833,
+        0.81047
+      ],
+      "decode_1024_mtp_mean_len": [
+        2.4,
+        2.34
+      ],
+      "sustain_60s_capped_tps": [
+        49.25,
+        50.34
+      ],
+      "sustain_tokens": [
+        2935,
+        3011
+      ],
+      "sustain_mtp_acc": [
+        0.81238,
+        0.83811
+      ],
+      "sustain_mtp_mean_len": [
+        2.35,
+        2.42
+      ],
+      "vram_used_mib": 8553,
+      "vram_free_mib": 3392,
+      "working_set_gb": 18.88,
+      "private_gb": 26.88,
+      "ram_free_gb": 0.94,
+      "commit_free_gb": 7.39,
+      "pagefile_peak_mb": 4213,
+      "notes": "Standalone llama-server capped sustain at ~60.1s (truncated=0). No warm speed advantage after MTP normalization (50.34 vs 50.38 tok/s at mean_len 2.42). VRAM delta (+3434 MiB) root cause not visible at --verbosity 3."
+    }
   },
-  "surfaces": { "mcp": {}, "plugins_all_off": true, "per_request_mcps": false, "lan": false, "cors": false }
+  "surfaces": {
+    "mcp": {},
+    "plugins_all_off": true,
+    "per_request_mcps": false,
+    "lan": false,
+    "cors": false
+  },
+  "headless_footprint_2026_12_18": {
+    "daemon_pid": 17756,
+    "process_count": 5,
+    "private_mb": 457.4,
+    "working_set_mb": 591.3,
+    "gui_baseline_private_mb": 855.9,
+    "gui_bloated_private_mb": 2058,
+    "commit_free_gb": 34.8,
+    "ram_free_gb_cold": 14.94,
+    "load_sec": 22.13,
+    "cold_ping_ms": 3332
+  }
 }
