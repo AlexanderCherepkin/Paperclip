@@ -1,0 +1,32 @@
+name: CI Smoke
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+jobs:
+  smoke:
+    name: Smoke tests (no GPU)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+
+      - name: Run CI smoke suite
+        run: node tools/test-ci.mjs
+
+      - name: Summary
+        if: always()
+        run: |
+          echo "### CI Smoke result" >> "$GITHUB_STEP_SUMMARY"
+          echo "Branch: \`${{ github.head_ref || github.ref_name }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "Commit: \`${{ github.sha }}\`" >> "$GITHUB_STEP_SUMMARY"
