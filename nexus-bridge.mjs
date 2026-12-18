@@ -32,7 +32,8 @@ import {
 import {
   readMemory,
   appendMemory,
-  MemoryNotFoundError
+  MemoryNotFoundError,
+  searchMemory
 } from './lib/memory.mjs';
 import { Watchdog } from './lib/watchdog.mjs';
 import { sanitizeValue } from './lib/sanitize.mjs';
@@ -376,20 +377,30 @@ async function processIssue(issue, agent) {
       ? (await collectWorkspaceSnapshot(workspaceDir)) || `(no files found in ${workspaceDir})`
       : '';
 
-  // Чтение хвоста общей памяти роя (workspace/MEMORY.md)
+  // Семантический/гибридный поиск по общей памяти роя (workspace/MEMORY.md, G8.2.4)
+  // Проверяет loaded_instances в LM Studio (без JIT-загрузки); при отсутствии эмбеддера — BM25.
   let sharedMemory = '';
   try {
-    const memStat = await fs.stat(path.join(ROOT_DIR, 'workspace', 'MEMORY.md')).catch(() => null);
-    const tailOffset = memStat ? Math.max(0, memStat.size - 4096) : 0;
-    const mem = await readMemory(issueKey, {
+    const queryText = [issue.title || '', (issue.description || '').slice(0, 600)]
+      .filter(Boolean)
+      .join('\n');
+    const searchRes = await searchMemory(queryText, {
       workspaceRoot: ROOT_DIR,
-      chunkSize: 4096,
-      offset: tailOffset
+      lmStudioUrl: LM_STUDIO_BASE_URL,
+      embedModel: process.env.NEXUS_EMBED_MODEL || 'text-embedding-nomic-embed-text-v1.5',
+      topK: Number(process.env.NEXUS_MEMORY_TOP_K || 5),
+      maxChars: 1500,
+      allowHybrid: true
     });
-    sharedMemory = mem?.content || '';
+    if (searchRes.hits.length > 0) {
+      sharedMemory = sanitizeValue(searchRes.formatted, { role: 'user' });
+      logger.log(
+        `[${agentName}] Memory search (${searchRes.mode}, hits=${searchRes.hits.length}/${searchRes.totalEntries}, cacheHits=${searchRes.cacheHits})`
+      );
+    }
   } catch (e) {
     if (!(e instanceof MemoryNotFoundError)) {
-      logger.warn(`[${agentName}] Memory read warning: ${e.message}`);
+      logger.warn(`[${agentName}] Memory search warning: ${e.message}`);
     }
   }
 
@@ -778,7 +789,7 @@ function buildContext(
       ? ['WORKSPACE ARTIFACTS (read-only snapshot):', workspaceSnapshot, '']
       : []),
     ...(sharedMemory
-      ? ['SHARED SWARM MEMORY (recent):', sharedMemory.slice(-1500), '']
+      ? ['SHARED SWARM MEMORY (relevant historical notes; do NOT reuse old NEX-* paths):', sharedMemory.slice(0, 1500), '']
       : []),
     'OUTPUT FORMAT:',
     ...roleInstructions,

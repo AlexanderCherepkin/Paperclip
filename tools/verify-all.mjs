@@ -18,7 +18,8 @@ const STEPS = [
   { name: 'Gate G6.2.4: Jira Connector', script: 'tools/test-g6-jira.mjs' },
   { name: 'Gate G8.2.1: Vision QA (Atlas-CSS)', script: 'tools/test-g8-vision.mjs' },
   { name: 'Gate G8.2.2: Per-Request Reasoning (Director)', script: 'tools/test-g8-reasoning.mjs' },
-  { name: 'Gate G8.2.3: Native Tool-Use Delegation', script: 'tools/test-g8-tooluse.mjs' }
+  { name: 'Gate G8.2.3: Native Tool-Use Delegation', script: 'tools/test-g8-tooluse.mjs' },
+  { name: 'Gate G8.2.4: Semantic Memory Search', script: 'tools/test-g8-memory.mjs' }
 ];
 
 function runNode(args) {

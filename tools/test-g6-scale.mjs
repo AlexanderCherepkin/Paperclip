@@ -389,7 +389,7 @@ async function verifyBridgeImmutability() {
 
     const libFiles = await fs.readdir(path.join(BACKUP_DIR, 'lib'));
     for (const file of libFiles) {
-      if (['roles.mjs', 'sanitize.mjs', 'delegate.mjs', 'visual-gate.mjs', 'llm.mjs'].includes(file)) continue;
+      if (['roles.mjs', 'sanitize.mjs', 'delegate.mjs', 'visual-gate.mjs', 'llm.mjs', 'memory.mjs'].includes(file)) continue;
       const nowHash = await sha256File(path.join(ROOT_DIR, 'lib', file));
       const bakHash = await sha256File(path.join(BACKUP_DIR, 'lib', file));
       assert.equal(nowHash, bakHash, `lib/${file} must remain untouched since pre-phase6`);
