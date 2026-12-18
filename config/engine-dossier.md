@@ -56,8 +56,8 @@
 
 ## 4. Память, диски и открытые хвосты
 
-- `C:\pagefile.sys`: `32768–49152 MB` (`AutomaticManaged = False`). Запись `Z:\pagefile.sys` (USB Netac MobileDataStar 931.5 GB) удалена из `Win32_PageFileSetting` и `PagingFiles` 2026-12-18 (подтверждение — после перезагрузки Windows).
-- LM Studio переведён на headless `lms daemon` (`llmster`, PID 17756, `v0.4.31+1`, 2026-12-18): 5 процессов, `457.4 MB` Private / `591.3 MB` WS (против `855.9–907.8 MB` Private в свежем GUI и `~2.01 GB` Private в длинной сессии); `CommitFreeGB` вырос `34.02 -> 34.80 GB`, холодная загрузка `my models` `22.13s`, ping `200 OK` (`3332 ms`).
+- `C:\pagefile.sys`: `32768–49152 MB` (`AutomaticManaged = False`). Запись `Z:\pagefile.sys` (USB Netac MobileDataStar 931.5 GB) удалена из `Win32_PageFileSetting` и `PagingFiles` 2026-12-18 (`Z:\pagefile.sys` на диске отсутствует; ожидает полной перезагрузки Windows).
+- LM Studio переведён на headless `lms daemon` (`llmster`, PID 17756, `v0.4.31+1`, 2026-12-18): 5 процессов, `457.4 MB` Private / `591.3 MB` WS (против `855.9–907.8 MB` Private в свежем GUI и `~2.01 GB` Private в длинной сессии); `CommitFreeGB` вырос `34.02 -> 34.80 GB`, холодная загрузка `my models` `22.13s`, ping `200 OK` (`3332 ms`). В `~/.lmstudio/settings.json` выключены `autoLoadBundledLLM`, `allowDevelopmentPlugins`, `unloadPreviousJITModelOnLoad` (бэкап в `.backups/`).
 - Paperclip `~/.paperclip/instances/default/config.json`: `telemetry: {"enabled": false}`.
-- Проверить статус индексации `workspace/.memory-embeddings.json` (`2 442 586` байт) относительно `.gitignore`.
+- `workspace/.memory-embeddings.json` (`2 442 586` байт): подтверждено исключение правилом `.gitignore:10:workspace/`.
 - По желанию выполнить контрольный `tools/bench-warm-8k.mjs` (~6.2k токенов) на `v2.87.1`.
