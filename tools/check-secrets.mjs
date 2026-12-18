@@ -1,5 +1,3 @@
-
-
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
@@ -9,7 +7,7 @@ const ENV_PATH = path.join(ROOT, '.env');
 const SECRET_SPECS = [
   { name: 'GitHub token',      envKey: 'GITHUB_TOKEN',     prefixes: ['ghp_', 'github_pat_'], minLen: 20, required: true  },
   { name: 'Tavily API key',    envKey: 'TAVILY_API_KEY',   prefixes: ['tvly-'],               minLen: 20, required: true  },
-  { name: 'Context7 MCP key',  envKey: 'CONTEXT7_API_KEY', prefixes: ['ctx7_'],               minLen: 10, required: false },
+  { name: 'Context7 MCP key',  envKey: 'CONTEXT7_API_KEY', prefixes: ['ctx7sk-', 'ctx7sk_', 'ctx7-', 'ctx7_'], minLen: 10, required: false },
   { name: 'Paperclip API',     envKey: 'PAPERCLIP_TOKEN',  prefixes: ['pc_', 'pk_'],          minLen: 10, required: false },
   { name: 'Railway token',     envKey: 'RAILWAY_TOKEN',    prefixes: ['rlwy_'],               minLen: 20, required: false }
 ];
@@ -31,30 +29,43 @@ function parseEnv(content) {
   return result;
 }
 
+// G11.3: process.env приоритетнее .env; пустые строки = отсутствие
+function resolveSecret(envKey, envFile) {
+  const fromProcess = process.env[envKey];
+  if (typeof fromProcess === 'string' && fromProcess.trim() !== '') {
+    return { value: fromProcess.trim(), source: 'env' };
+  }
+  const fromFile = envFile[envKey];
+  if (typeof fromFile === 'string' && fromFile.trim() !== '') {
+    return { value: fromFile.trim(), source: '.env' };
+  }
+  return { value: null, source: null };
+}
+
 async function main() {
   console.log('════════════════════════════════════════════════════');
-  console.log('  NEXUS WORKS — Secrets Validator (no leak, G9)');
+  console.log('  NEXUS WORKS — Secrets Validator v2 (no leak, G9)');
   console.log('════════════════════════════════════════════════════');
   console.log(`Env file: ${ENV_PATH}`);
   console.log('');
 
-  let envContent;
+  let envFile = {};
   try {
-    envContent = await fs.readFile(ENV_PATH, 'utf8');
+    const envContent = await fs.readFile(ENV_PATH, 'utf8');
+    envFile = parseEnv(envContent);
   } catch (e) {
     console.log(`⚠️  Cannot read ${ENV_PATH}: ${e.message}`);
-    console.log('    (Это ок для локального стенда, если секреты в Settings → Secrets)');
-    process.exit(0);
+    console.log('    (Продолжаю — проверю process.env)');
+    console.log('');
   }
 
-  const env = parseEnv(envContent);
   let requiredOk = 0;
   let requiredFail = 0;
   let optionalOk = 0;
   let optionalMissing = 0;
 
   for (const spec of SECRET_SPECS) {
-    const value = env[spec.envKey];
+    const { value, source } = resolveSecret(spec.envKey, envFile);
     const present = Boolean(value);
     const len = value ? value.length : 0;
     const prefix = value ? value.slice(0, Math.min(6, len)) : '';
@@ -70,11 +81,11 @@ async function main() {
       optionalMissing++;
     } else if (!present && spec.required) {
       status = '❌ FAIL';
-      note = 'REQUIRED but not set';
+      note = 'REQUIRED but not set (env & .env)';
       requiredFail++;
     } else if (ok) {
-      status = spec.required ? '✅ PASS' : '✅ PASS';
-      note = `len=${len}, prefix="${prefix}..."`;
+      status = '✅ PASS';
+      note = `source=${source}, len=${len}, prefix="${prefix}..."`;
       if (spec.required) requiredOk++; else optionalOk++;
     } else {
       status = '❌ FAIL';
@@ -88,7 +99,7 @@ async function main() {
 
   console.log('');
   console.log('════════════════════════════════════════════════════');
-  console.log(`  Summary: required=${requiredOk}/${requiredOk + requiredFail}, optional=${optionalOk}/${optionalOk + optionalMissing + optionalOk}`);
+  console.log(`  Summary: required=${requiredOk}/${requiredOk + requiredFail}, optional=${optionalOk}/${optionalOk + optionalMissing}`);
   console.log('════════════════════════════════════════════════════');
 
   if (requiredFail > 0) {
