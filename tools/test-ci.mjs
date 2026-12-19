@@ -31,6 +31,7 @@ const CI_SUITES = [
   { name: 'run-binding', file: 'tools/test-run-binding.mjs' },
   { name: 'auditor-fallback', file: 'tools/test-auditor-fallback.mjs' },
   { name: 'failure-rollback', file: 'tools/test-failure-rollback.mjs' },
+  { name: 'verify-failclosed', file: 'tools/test-verify-failclosed.mjs', expected: 15 },
 ];
 
 function runSuite(suite) {
