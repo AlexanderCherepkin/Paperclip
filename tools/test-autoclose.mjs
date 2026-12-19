@@ -32,8 +32,21 @@ const tests = [
     assert(parseAuditVerdict("без вердикта") === null, "мусор дал вердикт");
     assert(parseAuditVerdict(null) === null, "null дал вердикт");
   }],
-  ["t02_parse_verdict_last_wins", () => {
-    assert(parseAuditVerdict("CHANGES_REQUESTED, затем PASS") === "PASS", "последний вердикт не выиграл");
+  ["t02_parse_verdict_unstructured_prose_fails_closed", () => {
+    assert(parseAuditVerdict("CHANGES_REQUESTED, затем PASS") === null, "неструктурированная проза не должна давать вердикт");
+    assert(parseAuditVerdict("PASS") === "PASS", "bare PASS должен приниматься");
+    assert(parseAuditVerdict("CHANGES_REQUESTED") === "CHANGES_REQUESTED", "bare CHANGES_REQUESTED должен приниматься");
+  }],
+  ["t02b_parse_verdict_prefers_structured_verdict", () => {
+    const text = "**VERDICT:** `CHANGES_REQUESTED`\n\nBLOCKERS: layout is broken.\nPASS criteria are not met yet.";
+    assert(parseAuditVerdict(text) === "CHANGES_REQUESTED", "слово PASS в прозе не должно перебивать VERDICT-строку");
+    const pass = "- **VERDICT:** PASS\n- BLOCKERS: None\n- RECOMMENDATIONS: improve contrast later";
+    assert(parseAuditVerdict(pass) === "PASS", "structured PASS не распознан");
+    const ru = "Вердикт: CHANGES_REQUESTED\nPASS after fixes";
+    assert(parseAuditVerdict(ru) === "CHANGES_REQUESTED", "русский Вердикт: не распознан");
+    assert(parseAuditVerdict("VERDICT=CHANGES_REQUESTED\nPASS later") === "CHANGES_REQUESTED", "VERDICT= не распознан");
+    assert(parseAuditVerdict("Итог: CHANGES_REQUESTED\nPASS later") === "CHANGES_REQUESTED", "Итог: не распознан");
+    assert(parseAuditVerdict("Do NOT PASS until fixed.") === null, "прозаический PASS не должен давать вердикт");
   }],
   ["t03_empty_children_no_close", () => {
     const d = decideAutoClose({ children: [], auditVerdict: "PASS" });
@@ -107,6 +120,17 @@ const tests = [
     const r = await autoCloseParent(api, { parentIssue: PARENT });
     assert(r.closed === false && r.reason === "listChildren_error" && r.escalate === true, "ошибка API не fail-closed");
   }],
+  ["t15_prose_pass_after_changes_requested_stays_open", async () => {
+    const comments = [{
+      authorName: "Nexus-Auditor",
+      createdAt: "2026-12-18T10:00:00Z",
+      body: "**VERDICT:** CHANGES_REQUESTED\n\nBLOCKERS: missing login form.\nThe PASS checklist is not satisfied yet."
+    }];
+    const api = makeApi({ children: doneKids, comments });
+    const r = await autoCloseParent(api, { parentIssue: PARENT });
+    assert(r.closed === false && r.reason === "audit_CHANGES_REQUESTED", "прозаический PASS после CHANGES_REQUESTED закрыл задачу");
+    assert(api._state.status === "in_review", "статус изменён несмотря на CHANGES_REQUESTED");
+  }],
 ];
 
 console.log("autoclose tests (G8.1-final / R8)\n");
@@ -116,4 +140,3 @@ for (const [name, fn] of tests) {
 }
 console.log(`\n${passed}/${tests.length} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
-

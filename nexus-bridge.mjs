@@ -8,7 +8,7 @@ import * as config from './lib/config.mjs';
 import { GpuLock, GpuLockBusyError } from './lib/gpu-lock.mjs';
 import { LlmClient } from './lib/llm.mjs';
 import { RoleManager } from './lib/roles.mjs';
-import { safeWrite } from './lib/files.mjs';
+import { safeWrite, resolveCanonicalPath } from './lib/files.mjs';
 import { validate, validateWithRetry } from './lib/validate.mjs';
 import { shouldRunVisualGate, runVisionQa } from './lib/visual-gate.mjs';
 import {
@@ -56,6 +56,7 @@ const ONE_SHOT_RUN_ID = process.env.PAPERCLIP_RUN_ID || null;
 const IS_ONE_SHOT = Boolean(ONE_SHOT_TASK_ID || ONE_SHOT_RUN_ID);
 
 const POLL_INTERVAL_MS = config.POLL_INTERVAL_MS || 15000;
+const PAPERCLIP_API_TIMEOUT_MS = Number(process.env.NEXUS_PAPERCLIP_API_TIMEOUT_MS || 30000);
 
 // ─── State ──────────────────────────────────────────────────────────────────
 let isRunning = false;
@@ -66,6 +67,8 @@ let llmClient = null;
 let activeGpuLock = null;
 
 let resolvedCompanyId = CONFIGURED_COMPANY_ID;
+let resolvedOneShotTaskId = ONE_SHOT_TASK_ID;
+let oneShotRunIsIssueLess = false;
 let managedAgents = new Map(); // agentId -> agent object
 let cachedAgents = [];
 
@@ -88,7 +91,13 @@ async function paperclipFetch(apiPath, options = {}) {
     ...options.headers
   };
 
-  const res = await fetch(url, { ...options, headers });
+  // A hung Paperclip request must not pin a GPU lease forever. The watchdog
+  // only starts after the pre-LLM API work, so bound every API call here.
+  const timeoutSignal = AbortSignal.timeout(PAPERCLIP_API_TIMEOUT_MS);
+  const signal = options.signal
+    ? AbortSignal.any([options.signal, timeoutSignal])
+    : timeoutSignal;
+  const res = await fetch(url, { ...options, headers, signal });
   if (!res.ok) {
     const text = await res.text();
     throw new Error(`Paperclip API ${res.status} (${apiPath}): ${text}`);
@@ -108,6 +117,9 @@ const paperclipApiClient = {
   },
   async getIssue(issueId) {
     return paperclipFetch(`/api/issues/${issueId}`);
+  },
+  async getRun(runId) {
+    return paperclipFetch(`/api/heartbeat-runs/${runId}`);
   },
   async createIssue(companyId, { title, description, assigneeName }) {
     const targetAgent = cachedAgents.find(
@@ -217,8 +229,9 @@ async function resolveCompanyAndAgents() {
 
 async function getPendingIssues() {
   try {
-    if (ONE_SHOT_TASK_ID) {
-      const issue = await paperclipApiClient.getIssue(ONE_SHOT_TASK_ID);
+    if (oneShotRunIsIssueLess) return [];
+    if (resolvedOneShotTaskId) {
+      const issue = await paperclipApiClient.getIssue(resolvedOneShotTaskId);
       if (!issue || ['done', 'cancelled', 'in_review'].includes(issue.status)) {
         return [];
       }
@@ -239,7 +252,30 @@ async function getPendingIssues() {
     );
   } catch (e) {
     logger.warn(`Failed to fetch issues: ${e.message}`);
+    if (IS_ONE_SHOT) throw e;
     return [];
+  }
+}
+
+// The Paperclip process adapter sets PAPERCLIP_RUN_ID (and AGENT/COMPANY) but
+// not PAPERCLIP_TASK_ID. Resolve the run's issue before falling back to the
+// oldest-issue scan; otherwise a run for a newer in_progress issue can pick an
+// unrelated older todo issue assigned to the same agent.
+async function resolveOneShotTaskId() {
+  if (resolvedOneShotTaskId || !ONE_SHOT_RUN_ID) return;
+  try {
+    const run = await paperclipApiClient.getRun(ONE_SHOT_RUN_ID);
+    if (run?.issueId) {
+      resolvedOneShotTaskId = run.issueId;
+      logger.log(`Resolved run ${ONE_SHOT_RUN_ID} -> issue ${run.issueId}`);
+      return;
+    }
+    // A valid run without an issue is a chat/routine/agent-level wake. It must
+    // not fall through and execute an unrelated queued task.
+    oneShotRunIsIssueLess = true;
+    logger.log(`Run ${ONE_SHOT_RUN_ID} is not issue-bound; nothing to process`);
+  } catch (e) {
+    logger.warn(`Could not resolve run ${ONE_SHOT_RUN_ID}: ${e.message}; falling back to pending-issue scan`);
   }
 }
 
@@ -333,7 +369,8 @@ async function processIssue(issue, agent) {
 
   // Загрузка роли, регламента и привилегий агента
   const isDirectorDefault = agentName.toLowerCase().includes('director');
-  let roleName = isDirectorDefault ? 'director' : 'executor';
+  const isAuditorDefault = agentName.toLowerCase().includes('auditor');
+  let roleName = isDirectorDefault ? 'director' : isAuditorDefault ? 'auditor' : 'executor';
   let skillKey = isDirectorDefault
     ? 'deep-reasoning-architect'
     : 'universal-web-architect';
@@ -341,8 +378,10 @@ async function processIssue(issue, agent) {
   let privileges = {
     canCreateIssues: isDirectorDefault,
     canReadIssues: true,
-    canUpdateIssues: true,
-    canWriteFiles: !isDirectorDefault,
+    canUpdateIssues: !isAuditorDefault,
+    // Fail closed for the known read-only role: a transient RoleManager error
+    // must not turn Nexus-Auditor into a writer with no code-review skill.
+    canWriteFiles: !isDirectorDefault && !isAuditorDefault,
     canDeploy: isDirectorDefault,
     maxTokens: 12288
   };
@@ -380,11 +419,16 @@ async function processIssue(issue, agent) {
     const parentIssue = await paperclipApiClient.getIssue(issue.parentId).catch(() => null);
     if (parentIssue) {
       const parentKey = parentIssue.identifier || parentIssue.id;
-      inheritedParentDir = path.join(ROOT_DIR, 'workspace', parentKey);
+      inheritedParentDir = path.join(ROOT_DIR, 'workspace', safeWorkspaceSegment(parentKey));
     }
   }
-  const workspaceDir =
-    parentDirFromDesc || inheritedParentDir || path.join(ROOT_DIR, 'workspace', issueKey);
+  // PARENT_DIR приходит из описания тикета (недоверенный ввод) → он обязан лежать
+  // внутри ROOT_DIR/workspace. Иначе safeWrite считал бы baseDir=любой каталог и
+  // песочница обходилась бы одной строкой в тикете.
+  const workspaceDir = await resolveWorkspaceDir(
+    parentDirFromDesc || inheritedParentDir,
+    issueKey
+  );
 
   // Для аудитора собираем read-only снимок артефактов из рабочей директории
   const workspaceSnapshot =
@@ -427,11 +471,13 @@ async function processIssue(issue, agent) {
     regulation,
     privileges,
     sharedMemory,
-    workspaceSnapshot
+    workspaceSnapshot,
+    workspaceDir
   );
 
   // LLM generation + Watchdog
   const abortController = new AbortController();
+  let watchdogEscalated = false;
   watchdog = new Watchdog({
     runId: issueKey,
     agentId: agent.id,
@@ -453,6 +499,7 @@ async function processIssue(issue, agent) {
       throw new Error('Recovery delegated to next poll cycle');
     },
     onEscalate: async ({ finalError }) => {
+      watchdogEscalated = true;
       logger.error(
         `[${agentName}] Escalating ${issueKey} to human: ${finalError?.message || 'unknown'}`
       );
@@ -463,18 +510,22 @@ async function processIssue(issue, agent) {
   });
   watchdog.start();
 
+  // NB: эти значения вычисляются до try и переиспользуются R9-веткой ниже.
+  // Раньше они были объявлены внутри try (block scope) и R9 падал с ReferenceError.
+  const isAuditor = String(roleName).toLowerCase().includes('auditor') || String(agentName).toLowerCase().includes('auditor');
+  const estPromptTokens = Math.ceil(JSON.stringify(messages).length / 3);
+  const roleMaxTokens = isAuditor ? 3072 : Math.min(privileges.maxTokens || 8192, 12288);
+  const safeMaxTokens = Math.max(1024, Math.min(roleMaxTokens, (config.CONTEXT_TOKENS || 16384) - estPromptTokens - 1024));
+  const isDirectorRole = roleName === 'director';
+  const specialistTargets = privileges.canCreateIssues
+    ? cachedAgents.filter((a) => a.name !== agentName)
+    : [];
+  const delegationTools = specialistTargets.length > 0 ? buildDelegationTools(specialistTargets) : null;
+
   let llmOutput = '';
   let llmToolCalls = [];
+  try { // outer finally: watchdog MUST be stopped on every exit path (no leaked intervals)
   try {
-    const isAuditor = String(roleName).toLowerCase().includes('auditor') || String(agentName).toLowerCase().includes('auditor');
-    const estPromptTokens = Math.ceil(JSON.stringify(messages).length / 3);
-    const roleMaxTokens = isAuditor ? 3072 : Math.min(privileges.maxTokens || 8192, 12288);
-    const safeMaxTokens = Math.max(1024, Math.min(roleMaxTokens, (config.CONTEXT_TOKENS || 16384) - estPromptTokens - 1024));
-    const isDirectorRole = roleName === 'director';
-    const specialistTargets = privileges.canCreateIssues
-      ? cachedAgents.filter((a) => a.name !== agentName)
-      : [];
-    const delegationTools = specialistTargets.length > 0 ? buildDelegationTools(specialistTargets) : null;
     const response = await llmClient.chat(messages, {
       role: isDirectorRole ? 'director' : 'executor',
       reasoning: isDirectorRole ? 'on' : 'off',
@@ -510,11 +561,6 @@ async function processIssue(issue, agent) {
     }
   } catch (e) {
     logger.error(`[${agentName}] LLM failed for ${issueKey}: ${e.message}`);
-    watchdog.stop();
-    watchdog = null;
-    if (canMutateIssueStatus) {
-      await paperclipApiClient.updateIssueStatus(issue.id, 'todo').catch(() => {});
-    }
     throw e;
   }
 
@@ -531,11 +577,6 @@ async function processIssue(issue, agent) {
           await executeFileAction(action, workspaceDir, agentName);
         } catch (e) {
           logger.error(`[${agentName}] File action failed for ${issueKey}: ${e.message}`);
-          watchdog.stop();
-          watchdog = null;
-          if (canMutateIssueStatus) {
-            await paperclipApiClient.updateIssueStatus(issue.id, 'todo').catch(() => {});
-          }
           throw e;
         }
       }
@@ -565,7 +606,9 @@ async function processIssue(issue, agent) {
           llmClient,
           imageMinTokens: Number(process.env.NEXUS_VISION_MIN_TOKENS || 1024),
           issueKey,
-          logger
+          logger,
+          signal: abortController.signal,
+          onChunk: () => watchdog?.recordActivity()
         });
 
         // 1 цикл автоисправления styles.css при вердикте CHANGES_REQUESTED
@@ -595,7 +638,9 @@ async function processIssue(issue, agent) {
             const fixOut = await llmClient.chat(fixMessages, {
               role: 'executor',
               maxTokens: privileges.maxTokens,
-              issueKey
+              issueKey,
+              signal: abortController.signal,
+              onChunk: () => watchdog?.recordActivity()
             });
             const fixActions = parseFileActions(fixOut?.content || '');
             for (const act of fixActions) {
@@ -607,7 +652,9 @@ async function processIssue(issue, agent) {
               llmClient,
               imageMinTokens: Number(process.env.NEXUS_VISION_MIN_TOKENS || 1024),
               issueKey,
-              logger
+              logger,
+              signal: abortController.signal,
+              onChunk: () => watchdog?.recordActivity()
             });
           }
         }
@@ -626,9 +673,17 @@ async function processIssue(issue, agent) {
         }
         logger.log(`[${agentName}] Vision QA verdict for ${issueKey}: ${qaRes.verdict}`);
       } catch (e) {
+        // A watchdog abort must stop the run: otherwise we would continue,
+        // release the GPU lock in the watchdog, and overwrite its `blocked`
+        // status with a final `in_review` transition.
+        if (abortController.signal.aborted) throw e;
         logger.warn(`[${agentName}] Vision QA warning on ${issueKey}: ${e.message}`);
       }
     }
+  }
+
+  if (abortController.signal.aborted) {
+    throw new Error(`Run aborted by watchdog before completion for ${issueKey}`);
   }
 
   // 2. Git-операции (===GIT_COMMIT: ...=== / ===GIT_PUSH: ...===)
@@ -701,7 +756,7 @@ async function processIssue(issue, agent) {
 
   // R9 (G8.1-final / narration-guard): если директор заявил делегирование, но 0 детей создано — retry с маркерным форматом.
   const claimedDelegation = /\b(delegat|assign|handoff)\w*/i.test(llmOutput);
-  if (rawMarkers.length === 0 && delegatedCount === 0 && claimedDelegation && privileges.canCreateIssues) {
+  if (delegatedCount === 0 && claimedDelegation && privileges.canCreateIssues) {
     logger.warn(`[${agentName}] R9: claimed delegation but 0 children — retrying with marker format`);
     const repairSystem = `CRITICAL: You must delegate using the format:
 ===DELEGATE: AgentName | Task description===
@@ -781,6 +836,9 @@ Available agents: ${specialistTargets.map(a => a.name).join(", ")}`;
   );
 
   // Invariant 2: финальная приёмка — только человек (перевод в in_review; дети -> done)
+  if (abortController.signal.aborted) {
+    throw new Error(`Run aborted by watchdog before final status for ${issueKey}`);
+  }
   if (canMutateIssueStatus) {
     const finalStatus = issue.parentId ? 'done' : 'in_review';
     const statusExtra = finalStatus === 'in_review'
@@ -799,10 +857,64 @@ Available agents: ${specialistTargets.map(a => a.name).join(", ")}`;
     );
   }
 
-  watchdog.stop();
-  watchdog = null;
-
   return { delegatedCount };
+  } catch (e) {
+    // An exception after checkout used to leave the issue in_progress forever
+    // (R9 repair failure, post-run API error, ...). Return it to the queue so a
+    // new run can pick it up. If the watchdog already escalated to blocked, do
+    // not overwrite that human-visible terminal state.
+    if (canMutateIssueStatus && !watchdogEscalated && !abortController.signal.aborted) {
+      await paperclipApiClient.updateIssueStatus(issue.id, 'todo').catch((resetErr) =>
+        logger.warn(`[${agentName}] Failed to return ${issueKey} to todo after error: ${resetErr.message}`)
+      );
+    }
+    throw e;
+  } finally {
+    // Любой throw после watchdog.start() (R9, PATCH, ...) раньше оставлял таймер жить.
+    if (watchdog) {
+      watchdog.stop();
+      watchdog = null;
+    }
+  }
+}
+
+function safeWorkspaceSegment(value) {
+  const s = String(value || '').trim().replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^\.+$/, '');
+  return s || 'issue';
+}
+
+function isInsideDir(child, parent) {
+  const rel = path.relative(parent, child);
+  return rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+
+// Возвращает абсолютный путь внутри ROOT_DIR/workspace. Недоверенный candidate
+// (маркер ===PARENT_DIR=== из описания тикета / identifier родителя) отклоняется
+// fail-closed: пишем в безопасный workspace/<issueKey>.
+async function resolveWorkspaceDir(candidate, fallbackKey) {
+  const workspaceRoot = path.resolve(ROOT_DIR, 'workspace');
+  const fallback = path.resolve(workspaceRoot, safeWorkspaceSegment(fallbackKey));
+  // Resolve the deepest existing ancestor, not only the candidate itself: a
+  // non-existent \\workspace\\junction\\newdir path previously bypassed the
+  // realpath check and mkdir/write then traversed the junction outside.
+  const realRoot = await resolveCanonicalPath(workspaceRoot);
+
+  if (candidate) {
+    const resolved = path.resolve(String(candidate));
+    if (isInsideDir(resolved, workspaceRoot)) {
+      const realCandidate = await resolveCanonicalPath(resolved);
+      if (isInsideDir(realCandidate, realRoot)) return realCandidate;
+      logger.warn(`[workspace-guard] rejected symlinked workspace path outside ${realRoot}: ${candidate}`);
+    } else {
+      logger.warn(`[workspace-guard] rejected workspace path outside ${workspaceRoot}: ${candidate}`);
+    }
+  }
+
+  // Validate the fallback too: a pre-existing junction at workspace/<issueKey>
+  // must fail closed rather than being trusted as baseDir by safeWrite.
+  const realFallback = await resolveCanonicalPath(fallback);
+  if (isInsideDir(realFallback, realRoot)) return realFallback;
+  throw new Error(`workspace sandbox path is unsafe (escapes ${realRoot}): ${fallback}`);
 }
 
 function buildContext(
@@ -813,7 +925,8 @@ function buildContext(
   regulation,
   privileges,
   sharedMemory,
-  workspaceSnapshot = ''
+  workspaceSnapshot = '',
+  workspaceDir = null
 ) {
   const availableTargets = cachedAgents
     .filter((a) => a.name !== agentName)
@@ -823,8 +936,8 @@ function buildContext(
   let roleInstructions;
   if (privileges.canWriteFiles) {
     const resolvedWsDir =
-      extractParentDir(issue?.description || '') ||
-      path.join(ROOT_DIR, 'workspace', issue?.identifier || issue?.id || 'default');
+      workspaceDir ||
+      path.join(ROOT_DIR, 'workspace', safeWorkspaceSegment(issue?.identifier || issue?.id || 'default'));
     const wsFolder = path.basename(resolvedWsDir);
     roleInstructions = [
       `- Active workspace root is workspace/${wsFolder}. Output EVERY requested file completely.`,
@@ -906,8 +1019,7 @@ async function executeFileAction(action, workspaceDir, agentName) {
       .replace(/^(?:\.[\\/]+)+/, '')
       .replace(/^(?:(?:workspace|NEX-\d+)[\\/]+)+/i, '');
 
-    await safeWrite(workspaceDir, normalizedRelPath, action.content);
-    const fullPath = path.join(workspaceDir, normalizedRelPath);
+    const { path: fullPath } = await safeWrite(workspaceDir, normalizedRelPath, action.content);
 
   await validateWithRetry(
     fullPath,
@@ -939,7 +1051,12 @@ async function executeGitMarkers(llmOutput, workspaceDir, agentName) {
 
     if (commitMatch) {
       const status = await gitStatus(workspaceDir);
-      if (status && status.trim().length > 0) {
+      // getStatus() returns Array<{status,file}>; callers previously assumed a
+      // string and threw on status.trim(), so ===GIT_COMMIT=== never committed.
+      const hasChanges = Array.isArray(status)
+        ? status.length > 0
+        : Boolean(status && String(status).trim().length > 0);
+      if (hasChanges) {
         await gitAdd(workspaceDir, ['.']);
         await gitCommit(workspaceDir, commitMatch[1].trim());
         logger.log(`[${agentName}] Git committed: ${commitMatch[1].trim()}`);
@@ -1036,6 +1153,7 @@ async function pollAndProcess() {
         await paperclipApiClient.checkoutIssue(issue.id, agent.id, [issue.status]);
       } catch (e) {
         logger.warn(`[${agentName}] Checkout failed for ${issueKey}: ${e.message}`);
+        if (IS_ONE_SHOT) throw e;
         return;
       }
     }
@@ -1065,7 +1183,9 @@ async function pollAndProcess() {
 
 // ─── Lifecycle ──────────────────────────────────────────────────────────────
 async function ensureModelReady() {
-  const nativeRes = await fetch(`${LM_STUDIO_BASE_URL}/api/v1/models`).catch(() => null);
+  const nativeRes = await fetch(`${LM_STUDIO_BASE_URL}/api/v1/models`, {
+    signal: AbortSignal.timeout(10000)
+  }).catch(() => null);
   const nativeData = nativeRes && nativeRes.ok ? await nativeRes.json() : null;
   const hasNativeList = Array.isArray(nativeData?.models);
   const alreadyLoaded =
@@ -1082,7 +1202,9 @@ async function ensureModelReady() {
       await llmClient.ensureModelLoaded();
     } catch (loadErr) {
       if (hasNativeList) throw loadErr;
-      const oaiRes = await fetch(`${LM_STUDIO_BASE_URL}/v1/models`).catch(() => null);
+      const oaiRes = await fetch(`${LM_STUDIO_BASE_URL}/v1/models`, {
+        signal: AbortSignal.timeout(10000)
+      }).catch(() => null);
       const oaiData = oaiRes && oaiRes.ok ? await oaiRes.json() : null;
       const activeInOai =
         Array.isArray(oaiData?.data) &&
@@ -1100,6 +1222,7 @@ async function init() {
 
   // Step 1: Resolve Company & Agents in Paperclip
   await resolveCompanyAndAgents();
+  await resolveOneShotTaskId();
 
   // Step 2: Create LLM client & ensure model is loaded
   llmClient = new LlmClient({

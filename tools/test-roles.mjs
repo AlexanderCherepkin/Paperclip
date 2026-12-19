@@ -88,7 +88,7 @@ const MOCK_SKILLS = [
       res.end(JSON.stringify(MOCK_SKILLS));
     });
     try {
-      const manager = new RoleManager({ agentId: MOCK_AGENT.id, fetch: fetch });
+      const manager = new RoleManager({ baseUrl: url, agentId: MOCK_AGENT.id, fetch: fetch });
       const skill = await manager.loadSkill(MOCK_AGENT.companyId, "universal-web-architect");
       if (skill.name !== "universal-web-architect") throw new Error(`skill mismatch: ${skill.name}`);
     } finally { await closeServer(server); }
@@ -100,7 +100,7 @@ const MOCK_SKILLS = [
       res.end(JSON.stringify(MOCK_SKILLS));
     });
     try {
-      const manager = new RoleManager({ agentId: MOCK_AGENT.id, fetch: fetch });
+      const manager = new RoleManager({ baseUrl: url, agentId: MOCK_AGENT.id, fetch: fetch });
       await manager.loadSkill(MOCK_AGENT.companyId, "nonexistent-skill");
       throw new Error("should have thrown");
     } catch (err) {
@@ -136,6 +136,32 @@ const MOCK_SKILLS = [
     const roleConfig = manager.resolveRole({ name: "Nexus-Auditor", urlKey: "nexus-auditor" });
     if (roleConfig.privileges.canWriteFiles !== false) throw new Error("auditor should not write files");
     if (roleConfig.privileges.canReadIssues !== true) throw new Error("auditor should read issues");
+  });
+
+  await test("loadAgent/loadSkill передают Bearer token", async () => {
+    const seen = [];
+    const { server, url } = await createMockServer((req, res) => {
+      seen.push({ url: req.url, auth: req.headers.authorization || null });
+      res.writeHead(200, { "content-type": "application/json" });
+      if (req.url === `/api/agents/${MOCK_AGENT.id}`) res.end(JSON.stringify(MOCK_AGENT));
+      else res.end(JSON.stringify(MOCK_SKILLS));
+    });
+    try {
+      const manager = new RoleManager({
+        baseUrl: url,
+        agentId: MOCK_AGENT.id,
+        token: "pc_test_run_token",
+        fetch: fetch,
+      });
+      await manager.loadAgent();
+      await manager.loadSkill(MOCK_AGENT.companyId, "universal-web-architect");
+      if (seen.length !== 2) throw new Error(`expected 2 requests, got ${seen.length}`);
+      for (const request of seen) {
+        if (request.auth !== "Bearer pc_test_run_token") {
+          throw new Error(`missing/wrong Authorization on ${request.url}: ${request.auth}`);
+        }
+      }
+    } finally { await closeServer(server); }
   });
 
   console.log(`\n${passed} passed, ${failed} failed`);
