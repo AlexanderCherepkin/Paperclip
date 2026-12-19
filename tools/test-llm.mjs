@@ -94,6 +94,34 @@ const closeServer = (server) => new Promise((r) => server.close(r));
     } finally { await closeServer(server); }
   });
 
+  await test("prefill heartbeat идёт до получения заголовков/первого токена", async () => {
+    let heartbeats = 0;
+    const { server, url } = await createMockServer(async (req, res) => {
+      // Simulate a backend that only sends headers after a long prefill.
+      await new Promise((resolve) => setTimeout(resolve, 90));
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write("data: {\"choices\":[{\"delta\":{\"content\":\"late\"}}]}\n\n");
+      res.write("data: [DONE]\n\n");
+      res.end();
+    });
+    try {
+      const client = new LlmClient({
+        baseUrl: url,
+        fetch: fetch,
+        prefillHeartbeatMs: 15,
+        timeouts: { firstToken: 500, idle: 500 }
+      });
+      const result = await client.chat([{ role: "user", content: "hi" }], {
+        onChunk: () => { heartbeats++; }
+      });
+      if (result.content !== "late") throw new Error(`content mismatch: ${result.content}`);
+      if (heartbeats < 2) throw new Error(`expected prefill heartbeats before headers, got ${heartbeats}`);
+      const afterResult = heartbeats;
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      if (heartbeats !== afterResult) throw new Error("prefill heartbeat leaked after completion");
+    } finally { await closeServer(server); }
+  });
+
   await test("idle timeout aborts", async () => {
     const { server, url } = await createMockServer((req, res) => {
       res.writeHead(200, { "content-type": "text/event-stream" });

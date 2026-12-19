@@ -77,6 +77,13 @@ const test = async (name, fn) => {
     if (dir !== null) throw new Error(`expected null, got ${dir}`);
   });
 
+  await test("extractParentDir поддерживает пробелы и легаси-двоеточие", async () => {
+    const spaced = extractParentDir("===PARENT_DIR=== C:\\My Projects\\NEX-15\nParent issue: abc");
+    if (spaced !== "C:\\My Projects\\NEX-15") throw new Error(`spaces truncated: ${spaced}`);
+    const legacy = extractParentDir("===PARENT_DIR: C:\\My Projects\\NEX-15===");
+    if (legacy !== "C:\\My Projects\\NEX-15") throw new Error(`legacy form not parsed: ${legacy}`);
+  });
+
   await test("delegateTask создаёт child с parentId", async () => {
     let createdIssue = null;
     let parentSet = null;

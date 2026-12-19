@@ -72,6 +72,24 @@ const cleanup = async (dir) => {
     } finally { await cleanup(dir); }
   });
 
+  await test("push отклоняет --force из feature-ветки в main", async () => {
+    const dir = await tmpDir();
+    try {
+      await initRepo(dir);
+      await git(dir, ["checkout", "-b", "feature-test"]);
+      for (const target of ["main", "master", "develop", "refs/heads/main"]) {
+        try {
+          await push(dir, "origin", target, { force: true });
+          throw new Error(`should have thrown for target ${target}`);
+        } catch (err) {
+          if (!(err instanceof GitSecurityError)) {
+            throw new Error(`wrong error for target ${target}: ${err.constructor.name}`);
+          }
+        }
+      }
+    } finally { await cleanup(dir); }
+  });
+
   await test("push разрешает --force на feature-ветке", async () => {
     const dir = await tmpDir();
     try {
@@ -82,6 +100,31 @@ const cleanup = async (dir) => {
         await push(dir, "origin", "feature-test", { force: true });
       } catch (err) {
         if (err instanceof GitSecurityError) throw new Error("should not be security error");
+      }
+    } finally { await cleanup(dir); }
+  });
+
+  await test("push отклоняет option injection и чужую/защищённую ветку", async () => {
+    const dir = await tmpDir();
+    try {
+      await initRepo(dir);
+      await git(dir, ["checkout", "-b", "feature-safe"]);
+      const badTargets = ["--mirror", "--force", "--delete", "main", "HEAD:main", "../main", "another-branch"];
+      for (const target of badTargets) {
+        try {
+          await push(dir, "origin", target);
+          throw new Error(`should have thrown for target ${target}`);
+        } catch (err) {
+          if (!(err instanceof GitSecurityError)) {
+            throw new Error(`wrong error for target ${target}: ${err.constructor.name}`);
+          }
+        }
+      }
+      try {
+        await push(dir, "--mirror", "feature-safe");
+        throw new Error("should have thrown for option-like remote");
+      } catch (err) {
+        if (!(err instanceof GitSecurityError)) throw new Error(`wrong remote error: ${err.constructor.name}`);
       }
     } finally { await cleanup(dir); }
   });

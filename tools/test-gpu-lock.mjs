@@ -4,16 +4,27 @@
  * Запуск: cd C:\PAPERCLIP && node tools\test-gpu-lock.mjs
  */
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import { spawn } from "node:child_process";
 import { GpuLock, GpuLockBusyError } from "../lib/gpu-lock.mjs";
 
-const ROOT = process.env.PAPERCLIP_ROOT || "C:\\PAPERCLIP";
-const LOCK_FILE = path.join(ROOT, ".locks", "inference.lock");
+// Never use the repo's production .locks/inference.lock from a test.
+const LOCK_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "nexus-gpu-lock-test-"));
+const LOCK_FILE = path.join(LOCK_DIR, "inference.lock");
 let passed = 0, failed = 0;
 
+const makeLock = (opts = {}) =>
+  new GpuLock({
+    lockDir: LOCK_DIR,
+    lockFile: path.basename(LOCK_FILE),
+    installSignalHandlers: false,
+    ...opts
+  });
+
 const cleanup = async () => {
-  try { await fs.promises.unlink(LOCK_FILE); } catch {}
+  for (const p of [LOCK_FILE, `${LOCK_FILE}.guard`]) {
+    try { await fs.promises.unlink(p); } catch {}
+  }
 };
 
 const test = async (name, fn) => {
@@ -33,7 +44,7 @@ const test = async (name, fn) => {
   console.log("gpu-lock tests\n");
 
   await test("acquire создаёт файл с правильным PID", async () => {
-    const lock = new GpuLock({ owner: "test", reason: "t1", port: 3100 });
+    const lock = makeLock({ owner: "test", reason: "t1", port: 3100 });
     await lock.acquire();
     const raw = await fs.promises.readFile(LOCK_FILE, "utf8");
     const data = JSON.parse(raw);
@@ -44,9 +55,9 @@ const test = async (name, fn) => {
   });
 
   await test("второй acquire отказывает с GpuLockBusyError", async () => {
-    const lock1 = new GpuLock({ owner: "first", reason: "t2a", port: 3100 });
+    const lock1 = makeLock({ owner: "first", reason: "t2a", port: 3100 });
     await lock1.acquire();
-    const lock2 = new GpuLock({ owner: "second", reason: "t2b", port: 3101 });
+    const lock2 = makeLock({ owner: "second", reason: "t2b", port: 3101 });
     try {
       await lock2.acquire();
       throw new Error("should have thrown");
@@ -58,7 +69,7 @@ const test = async (name, fn) => {
   });
 
   await test("release удаляет файл", async () => {
-    const lock = new GpuLock({ owner: "test", reason: "t3", port: 3100 });
+    const lock = makeLock({ owner: "test", reason: "t3", port: 3100 });
     await lock.acquire();
     await lock.release();
     try {
@@ -73,25 +84,26 @@ const test = async (name, fn) => {
     // Записываем "мёртвый" lock вручную.
     fs.mkdirSync(path.dirname(LOCK_FILE), { recursive: true });
     const fakeLock = {
-      pid: 1, // PID 1 обычно системный, но lease в прошлом → stale
-      port: 0, cwd: ROOT, launcherPid: 0,
+      // High unused PID is dead on both Windows and POSIX (PID 1 would be alive on POSIX).
+      pid: 2147483646,
+      port: 0, cwd: LOCK_DIR, launcherPid: 0,
       acquiredAt: new Date(Date.now() - 60_000).toISOString(),
       leaseExpiresAt: new Date(Date.now() - 30_000).toISOString(),
       owner: "ghost", reason: "dead", renewalCount: 0, status: "active",
     };
     await fs.promises.writeFile(LOCK_FILE, JSON.stringify(fakeLock, null, 2), "utf8");
 
-    const lock = new GpuLock({ owner: "reviver", reason: "t4", port: 3100 });
+    const lock = makeLock({ owner: "reviver", reason: "t4", port: 3100 });
     await lock.acquire();
     const raw = await fs.promises.readFile(LOCK_FILE, "utf8");
     const data = JSON.parse(raw);
     if (data.owner !== "reviver") throw new Error("takeover failed");
-    if (data.pid === 1) throw new Error("still ghost pid");
+    if (data.pid === 2147483646) throw new Error("still ghost pid");
     await lock.release();
   });
 
   await test("renewal продлевает leaseExpiresAt", async () => {
-    const lock = new GpuLock({ owner: "test", reason: "t5", port: 3100 });
+    const lock = makeLock({ owner: "test", reason: "t5", port: 3100 });
     await lock.acquire();
     const raw1 = await fs.promises.readFile(LOCK_FILE, "utf8");
     const data1 = JSON.parse(raw1);
@@ -109,10 +121,28 @@ const test = async (name, fn) => {
   });
 
   await test("isHeld() возвращает held:false когда файла нет", async () => {
-    const s = await GpuLock.isHeld();
+    const s = GpuLock.isHeld(LOCK_FILE);
     if (s.held !== false) throw new Error("expected held:false");
   });
 
+  await test("повторный acquire после release получает новый lockId и снова работает", async () => {
+    const lock = makeLock({ owner: "reuse", reason: "t6", port: 3100 });
+    await lock.acquire();
+    const firstId = lock.lockId;
+    await lock.release();
+    await lock.acquire();
+    const secondId = lock.lockId;
+    if (secondId === firstId) throw new Error("lockId not regenerated");
+    const before = JSON.parse(await fs.promises.readFile(LOCK_FILE, "utf8"));
+    await lock._renew();
+    const after = JSON.parse(await fs.promises.readFile(LOCK_FILE, "utf8"));
+    if (after.renewalCount !== 1) throw new Error("renewal did not run after reuse");
+    if (Date.parse(after.leaseExpiresAt) <= Date.parse(before.leaseExpiresAt)) throw new Error("lease not extended");
+    await lock.release();
+    if (fs.existsSync(LOCK_FILE)) throw new Error("release after reuse did not remove lock");
+  });
+
   console.log(`\n${passed} passed, ${failed} failed`);
+  await fs.promises.rm(LOCK_DIR, { recursive: true, force: true }).catch(() => {});
   process.exit(failed > 0 ? 1 : 0);
 })();

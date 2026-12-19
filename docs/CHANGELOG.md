@@ -1,5 +1,44 @@
 # Changelog фабрики Nexus Works
 
+## 2026-12-19 — Очистка устаревших артефактов
+
+Удалены случайные пустые файлы (`moved`, `вложен`), старые дубли бэкапов моста
+(`bridge-backup-2026-12-14.mjs`, `backups/nexus-bridge.mjs.bak`), одноразовые
+уже применённые patch-скрипты (`patch-g81-*`, `fix-manifest-v3`, `patch-r9*`),
+сгенерированный кэш `workspace/.memory-embeddings.json` и устаревший полный
+снимок instance/DB `.backups/release-g6.2.4-2026-12-14` (~268 МБ, 5213 файлов).
+
+Сохранены runtime Nexus, актуальный `.paperclip-dev`, `.backups/pre-*` и
+`pre-phase6` (rollback/гейт G6), `workspace/MEMORY.md` и `CONTRACTS.md`,
+артефакты `workspace/ct|g7|metrics|NEX-114`, все тесты/отчёты.
+Проверка после очистки: `test-ci` 19/19, `test-g6-scale` PASS. Подробно:
+`report/CLEANUP-2026-12-19.md`.
+
+## 2026-12-19 — Аудит и укрепление (Critical/High)
+
+**Проблемы:** stale-takeover гонка GPU-lock; ложный `PASS` в autoclose;
+обход песочницы через junction + несуществующий каталог; потеря привязки
+`PAPERCLIP_RUN_ID` к issue; watchdog снимал живой lock во время Vision QA;
+fail-open ролей; зависание `in_progress` после ошибки; git option injection и
+неработающий `===GIT_COMMIT===`.
+
+**Исправления:** guard/identity/corrupt-recovery/reuse в `lib/gpu-lock.mjs`;
+fail-closed разбор вердикта; canonical-path проверка предков в `lib/files.mjs`
+и `nexus-bridge.mjs`; run→issue lookup и откат статуса; prefill heartbeat,
+`signal`/`onChunk` в Vision; Bearer-авторизация RoleManager; валидация
+git refspec/remote и корректный commit; таймауты API; тесты и CI расширены
+с 4 до 19 hermetic suites. Подробно: `report/PAPERCLIP-AUDIT-2026-12-19.md`.
+
+**Проверка:** `node tools/test-ci.mjs` 19/19; G2 6/6; G6 PASS; G8.2.1/G8.2.4
+PASS. G8.2.2/3 live-probe не подтверждены (LM Studio first-token timeout 60s).
+Остаточные High: PC-SEC-02/03/05/06, NEX-08, N-02, INV-03/04/05 — в отчёте.
+
+**Paperclip Core:** исправлены SSRF в plugin `http.fetch` (PC-SEC-04),
+owner/admin-гейты удаления/архивации компании + deletion toggle (PC-SEC-01),
+гонка single-assignee PATCH (INV-01) и lost update approval revision (INV-02).
+Регрессии: 68 + 5 Vitest-тестов (embedded PostgreSQL), `tsc --noEmit` OK.
+Детали: `report/audit/06-security-fixes.md`, `report/audit/07-invariant-fixes.md`.
+
 ## 2026-12-15 — Эмиттеры VRAM и GPU-lock метрик (G7.2)
 
 **Проблема:** `g7-production-smoke.mjs metrics` показывал `NO_DATA` для

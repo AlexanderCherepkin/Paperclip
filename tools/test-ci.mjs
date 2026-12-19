@@ -14,8 +14,23 @@ const ROOT = path.resolve(__dirname, '..');
 const CI_SUITES = [
   { name: 'sanitize',   file: 'tools/test-sanitize.mjs',   expected: 10 },
   { name: 'watchdog',   file: 'tools/test-watchdog.mjs',   expected: 10 },
-  { name: 'delegate',   file: 'tools/test-delegate.mjs',   expected: 15 },
-  { name: 'autoclose',  file: 'tools/test-autoclose.mjs',  expected: 14 },
+  { name: 'delegate',   file: 'tools/test-delegate.mjs',   expected: 16 },
+  { name: 'autoclose',  file: 'tools/test-autoclose.mjs',  expected: 16 },
+  { name: 'files',      file: 'tools/test-files.mjs',       expected: 9 },
+  { name: 'gpu-lock',   file: 'tools/test-gpu-lock.mjs',    expected: 7 },
+  { name: 'gpu-lock-ownership', file: 'tools/test-gpu-lock-ownership.mjs' },
+  { name: 'gpu-lock-takeover', file: 'tools/test-gpu-lock-takeover-race.mjs' },
+  { name: 'roles',      file: 'tools/test-roles.mjs',      expected: 8 },
+  { name: 'llm',        file: 'tools/test-llm.mjs',        expected: 8 },
+  { name: 'validate',   file: 'tools/test-validate.mjs',   expected: 10 },
+  { name: 'git',        file: 'tools/test-git.mjs',        expected: 9 },
+  { name: 'git-marker', file: 'tools/test-git-marker.mjs' },
+  { name: 'workspace-guard', file: 'tools/test-workspace-guard.mjs' },
+  { name: 'workspace-junction', file: 'tools/test-workspace-junction-guard.mjs' },
+  { name: 'r9-repair',  file: 'tools/test-r9-narration-guard.mjs' },
+  { name: 'run-binding', file: 'tools/test-run-binding.mjs' },
+  { name: 'auditor-fallback', file: 'tools/test-auditor-fallback.mjs' },
+  { name: 'failure-rollback', file: 'tools/test-failure-rollback.mjs' },
 ];
 
 function runSuite(suite) {
@@ -94,7 +109,7 @@ async function main() {
   console.log(`  CI RESULT: ${passed}/${results.length} suites passed (${totalElapsed}ms)`);
   console.log('════════════════════════════════════════════════════');
   for (const r of results) {
-    console.log(`  ${r.passed ? '✅' : '❌'} ${r.name.padEnd(12)} — ${r.expected} tests expected, ${r.elapsed}ms`);
+    console.log(`  ${r.passed ? '✅' : '❌'} ${r.name.padEnd(20)} — ${r.expected ? `${r.expected} tests expected, ` : ''}${r.elapsed}ms`);
   }
   console.log('════════════════════════════════════════════════════');
 

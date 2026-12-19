@@ -117,6 +117,44 @@ const cleanup = async (dir) => {
     } finally { await cleanup(dir); }
   });
 
+  await test("safeWrite не обходит песочницу через junction/симлинк", async () => {
+    const root = await tmpDir();
+    const base = path.join(root, "base");
+    const outside = path.join(root, "outside");
+    const jlink = path.join(base, "jlink");
+    const fileLink = path.join(base, "link.txt");
+    const outsideTarget = path.join(outside, "target.txt");
+    try {
+      await fs.promises.mkdir(base, { recursive: true });
+      await fs.promises.mkdir(outside, { recursive: true });
+      await fs.promises.symlink(outside, jlink, process.platform === "win32" ? "junction" : "dir");
+      let blocked = false;
+      try {
+        await safeWrite(base, "jlink/newsub/escape.txt", "escaped");
+      } catch (err) {
+        blocked = err instanceof SafeWriteError && err.code === "OUT_OF_SANDBOX";
+      }
+      if (!blocked) throw new Error("junction + missing child dir was not rejected");
+      if (await safeExists(outside, "newsub/escape.txt")) throw new Error("file written outside via junction");
+
+      await fs.promises.writeFile(outsideTarget, "ORIGINAL", "utf8");
+      await fs.promises.symlink(outsideTarget, fileLink, "file");
+      let leafBlocked = false;
+      try {
+        await safeWrite(base, "link.txt", "ATTACK");
+      } catch (err) {
+        leafBlocked = err instanceof SafeWriteError && err.code === "OUT_OF_SANDBOX";
+      }
+      if (!leafBlocked) throw new Error("symlinked leaf file was not rejected");
+      const targetContent = await fs.promises.readFile(outsideTarget, "utf8");
+      if (targetContent !== "ORIGINAL") throw new Error("wrote through symlink");
+    } finally {
+      await fs.promises.unlink(jlink).catch(() => {});
+      await fs.promises.unlink(fileLink).catch(() => {});
+      await cleanup(root);
+    }
+  });
+
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed > 0 ? 1 : 0);
 })();

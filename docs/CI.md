@@ -3,9 +3,9 @@
 ## Smoke pipeline
 - Entrypoint: `node tools/test-ci.mjs`
 - Workflow: `.github/workflows/ci.yml` (`ubuntu-latest`, Node `24.x`)
-- Suites (no GPU / no LM Studio): `sanitize`, `watchdog`, `delegate`, `autoclose` (49 tests, ~17s locally)
+- Suites (no GPU / no LM Studio): 19 hermetic unit/regression suites (~30s locally), including `sanitize`, `watchdog`, `delegate`, `autoclose`, `files` (path/junction sandbox), `gpu-lock` ownership/takeover races, `roles`, `llm`, `validate`, `git` safety/commit marker, workspace guard, R9 repair, run binding, auditor fallback, and failed-run rollback. The watchdog suite alone takes ~17s because it exercises real short timeouts.
 - Excludes live LM Studio, Vision QA, and heavy Playwright/E2E suites.
-- Dependencies are not installed in the smoke job because the smoke suites rely on Node.js built-ins only.
+- Dependencies are not installed in the smoke job because the suites rely on Node.js built-ins and `git` only (no network, GPU, or live Paperclip required).
 
 ## Branch protection (`Settings -> Rules -> Rulesets -> main`)
 - Enforcement status: `Active`
