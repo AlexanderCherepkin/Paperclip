@@ -3,12 +3,15 @@
  * G12.0 — Multi-worker unit tests (no GPU, no real Paperclip, no LM Studio).
  * Run: node tools/test-g12-multi-worker.mjs
  *
+ * NEX-08 (2026-12-21): invariant 8 requires ONE host-wide GPU lock.
+ * Workers share one GPU, so NEXUS_WORKER_ID is metadata only.
+ *
  * Tests:
- *  A1. config picks per-worker lock file name from NEXUS_WORKER_ID
- *  A2. two workers (w1, w2) acquire locks concurrently
- *  A3. same worker (w1 twice) → second gets GpuLockBusyError
+ *  A1. config keeps LOCK_FILE host-wide ("inference.lock") for any NEXUS_WORKER_ID
+ *  A2. different workers (w1, w2) cannot hold the GPU lock concurrently
+ *  A3. after w1 releases, w2 acquires; payload records workerId/workerLabel
  *  A4. after release, lock file is removed
- *  A5. backward compat: no NEXUS_WORKER_ID → "inference.lock"
+ *  A5. no NEXUS_WORKER_ID → "inference.lock", WORKER_LABEL "default"
  *  A6. mock HTTP atomic claim: two concurrent POSTs → exactly one 200
  */
 import assert from 'node:assert/strict';
@@ -137,12 +140,30 @@ function spawnLockAttempt(envOverrides, { holdMs = 400, keepForever = false } = 
 }
 
 async function run() {
-  await test('A1. config picks per-worker LOCK_FILE from NEXUS_WORKER_ID', async () => {
+  const hostWideLockPath = path.join(TMP_LOCK_DIR, 'inference.lock');
+  const stopHolder = async (holder) => {
+    try { holder.child.kill(); } catch { /* already dead */ }
+    await new Promise((resolve) => {
+      if (holder.child.exitCode !== null) return resolve();
+      let settled = false;
+      const finish = () => { if (!settled) { settled = true; resolve(); } };
+      holder.child.once('exit', finish);
+      setTimeout(finish, 1000);
+    });
+    for (const name of fs.readdirSync(TMP_LOCK_DIR)) {
+      if (!name.startsWith('inference.')) continue;
+      try { fs.unlinkSync(path.join(TMP_LOCK_DIR, name)); } catch { /* ignore */ }
+    }
+  };
+
+  await test('A1. config keeps LOCK_FILE host-wide for any NEXUS_WORKER_ID', async () => {
     const c1 = await spawnConfigProbe({ NEXUS_WORKER_ID: 'w1', LOCK_DIR: TMP_LOCK_DIR });
     const c2 = await spawnConfigProbe({ NEXUS_WORKER_ID: 'w2', LOCK_DIR: TMP_LOCK_DIR });
-    assert.equal(c1.LOCK_FILE, 'inference.w1.lock');
-    assert.equal(c2.LOCK_FILE, 'inference.w2.lock');
+    assert.equal(c1.LOCK_FILE, 'inference.lock');
+    assert.equal(c2.LOCK_FILE, 'inference.lock');
+    assert.equal(c1.WORKER_ID, 'w1');
     assert.equal(c1.WORKER_LABEL, 'w1');
+    assert.equal(c2.WORKER_LABEL, 'w2');
   });
 
   await test('A5. no NEXUS_WORKER_ID → LOCK_FILE is "inference.lock"', async () => {
@@ -151,33 +172,51 @@ async function run() {
     assert.equal(c.WORKER_LABEL, 'default');
   });
 
-  await test('A2. two workers (w1, w2) acquire locks concurrently', async () => {
-    const [r1, r2] = await Promise.all([
-      spawnLockAttempt({ NEXUS_WORKER_ID: 'w1', LOCK_DIR: TMP_LOCK_DIR }, { holdMs: 300 }),
-      spawnLockAttempt({ NEXUS_WORKER_ID: 'w2', LOCK_DIR: TMP_LOCK_DIR }, { holdMs: 300 }),
-    ]);
-    assert.equal(r1.ok, true, `w1 failed: ${JSON.stringify(r1)}`);
-    assert.equal(r2.ok, true, `w2 failed: ${JSON.stringify(r2)}`);
-  });
-
-  await test('A3. same worker (w1 twice) → second gets GpuLockBusyError', async () => {
+  await test('A2. different workers (w1, w2) cannot hold the GPU lock concurrently', async () => {
     const first = await spawnLockAttempt(
       { NEXUS_WORKER_ID: 'w1', LOCK_DIR: TMP_LOCK_DIR },
       { keepForever: true }
     );
-    assert.equal(first.ok, true, 'first w1 should acquire');
+    assert.equal(first.ok, true, `w1 failed: ${JSON.stringify(first)}`);
     try {
+      const payload = JSON.parse(fs.readFileSync(hostWideLockPath, 'utf8'));
+      assert.equal(payload.workerId, 'w1', 'lock payload must record workerId as metadata');
+      assert.equal(payload.workerLabel, 'w1');
+
       const second = await spawnLockAttempt(
-        { NEXUS_WORKER_ID: 'w1', LOCK_DIR: TMP_LOCK_DIR },
+        { NEXUS_WORKER_ID: 'w2', LOCK_DIR: TMP_LOCK_DIR },
         { holdMs: 100 }
       );
-      assert.equal(second.ok, false, `second w1 should fail, got ${JSON.stringify(second)}`);
+      assert.equal(second.ok, false, `w2 must be rejected while w1 holds the GPU, got ${JSON.stringify(second)}`);
       assert.equal(second.code, 'GpuLockBusyError');
+      assert.equal(fs.existsSync(path.join(TMP_LOCK_DIR, 'inference.w1.lock')), false);
+      assert.equal(fs.existsSync(path.join(TMP_LOCK_DIR, 'inference.w2.lock')), false);
     } finally {
-      try { first.child.kill(); } catch { /* ignore */ }
-      await new Promise(r => setTimeout(r, 400));
-      const p = path.join(TMP_LOCK_DIR, 'inference.w1.lock');
-      try { fs.unlinkSync(p); } catch { /* ignore */ }
+      await stopHolder(first);
+    }
+  });
+
+  await test('A3. after w1 releases, w2 acquires; payload records worker metadata', async () => {
+    const first = await spawnLockAttempt(
+      { NEXUS_WORKER_ID: 'w1', LOCK_DIR: TMP_LOCK_DIR },
+      { holdMs: 50 }
+    );
+    assert.equal(first.ok, true, 'w1 should acquire');
+    await new Promise(r => setTimeout(r, 200));
+    assert.equal(fs.existsSync(hostWideLockPath), false, 'w1 release must remove the lock');
+
+    const second = await spawnLockAttempt(
+      { NEXUS_WORKER_ID: 'w2', LOCK_DIR: TMP_LOCK_DIR },
+      { keepForever: true }
+    );
+    assert.equal(second.ok, true, 'w2 should acquire after w1 released');
+    try {
+      const payload = JSON.parse(fs.readFileSync(hostWideLockPath, 'utf8'));
+      assert.equal(payload.workerId, 'w2');
+      assert.equal(payload.workerLabel, 'w2');
+      assert.equal(payload.owner, 'g12-test');
+    } finally {
+      await stopHolder(second);
     }
   });
 
@@ -188,8 +227,8 @@ async function run() {
     );
     assert.equal(r.ok, true);
     await new Promise(r => setTimeout(r, 200));
-    const p = path.join(TMP_LOCK_DIR, 'inference.w3.lock');
-    assert.equal(fs.existsSync(p), false, `lock file still exists: ${p}`);
+    assert.equal(fs.existsSync(hostWideLockPath), false, `lock file still exists: ${hostWideLockPath}`);
+    assert.equal(fs.existsSync(path.join(TMP_LOCK_DIR, 'inference.w3.lock')), false);
   });
 
   await test('A6. mock HTTP atomic claim: one 200, one 409', async () => {

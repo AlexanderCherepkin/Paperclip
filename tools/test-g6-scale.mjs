@@ -389,8 +389,10 @@ async function verifyBridgeImmutability() {
 
     const libFiles = await fs.readdir(path.join(BACKUP_DIR, 'lib'));
     for (const file of libFiles) {
-      // G12.0 (2026-12-18): config.mjs (NEXUS_WORKER_ID → per-worker LOCK_FILE)
-      // и gpu-lock.mjs (читает LOCK_* из config, +static isHeld) — намеренные правки.
+      // G12.0 (2026-12-18): config.mjs и gpu-lock.mjs (LOCK_* из config, +
+      // worker metadata, static isHeld) — намеренные правки.
+      // NEX-08 (2026-12-21): GPU-lock host-wide "inference.lock"; workerId —
+      // только метаданные payload (инвариант 8).
       // 2026-12-19 audit fixes: autoclose/files/git/roles — исправления
       // вердикта, path traversal и protected-branch push.
       if (['roles.mjs', 'sanitize.mjs', 'delegate.mjs', 'visual-gate.mjs', 'llm.mjs', 'memory.mjs',
