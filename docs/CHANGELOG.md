@@ -33,6 +33,13 @@ JSON-валидность в Node.js без внешних зависимост�
 уже даёт position/line/column, но это другой механизм. Отрицательный
 результат — тоже результат; `applied` фиксирует выполненный шаг, не успех.
 
+**Батч идей (2026-12-22):** ещё три `gen` по темам
+`verification/workflow`, `memory/continuity`, `w1/habit` →
+`w1-20261221-0002`, `w1-20261221-0003`, `w1-20261221-0004` (по 5
+кандидатов, top-3, 2 rejected; все вызовы с первой попытки). Итого 4 входа /
+20 кандидатов; `user_eval.scores` 0; `applied` 1. Кандидаты ждут оценки и
+выбора пользователя.
+
 **Проверка:** `node tools/test-w1.mjs` → 12/12; `node tools/test-ci.mjs` →
 22/22 suite; `node tools/verify-all.mjs` (FULL) → ALL FACTORY GATES GREEN
 (28/28 hermetic, 8/8 live) после добавления W1.
