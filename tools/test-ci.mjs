@@ -33,6 +33,7 @@ const CI_SUITES = [
   { name: 'auditor-fallback', file: 'tools/test-auditor-fallback.mjs' },
   { name: 'failure-rollback', file: 'tools/test-failure-rollback.mjs' },
   { name: 'verify-failclosed', file: 'tools/test-verify-failclosed.mjs', expected: 15 },
+  { name: 'w1-smoke', file: 'tools/test-w1.mjs', expected: 12 },
 ];
 
 function runSuite(suite) {
