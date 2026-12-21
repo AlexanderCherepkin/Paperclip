@@ -1,5 +1,33 @@
 # Changelog фабрики Nexus Works
 
+## 2026-12-22 — W1 «Wow Loop MVP»: каркас, CLI и hermetic smoke
+
+**Что добавлено:** `w1/wow.mjs` — CLI `gen | eval | applied | stats | list`
+без внешних зависимостей; пять режимов и критик в `w1/prompts/`;
+`w1/idea-log.json` (schema `w1-idea-log/v1`, append-only); `w1/README-W1.md`;
+`w1/.gitignore` (errors.log не коммитится). `tools/test-w1.mjs` — 12
+hermetic-тестов с loopback mock-LLM; `test-ci` теперь 22 suite, manifest —
+36 шагов (28 hermetic + 8 live).
+
+**Ключевые решения после сверки со Stage 1:** модель по умолчанию берётся из
+`lib/config.mjs` (`my models` — фактический id LM Studio; исходное имя
+Qwen4-35B-A3B-Q4_K_M не является id API). `--why` и `--note` обязательны и
+непусты. Контекст P4 — последние 20 записей + совпадения по тегам (без
+эмбеддингов), дубликаты кандидатов отмечаются в выводе. Числа критика
+(`NCAND/NTOP/NREJ`) — placeholders промпта, поэтому подмножество `--modes`
+работает без подмены текста. Ретраи только parse/validation; транспортные
+ошибки (`LM_OFFLINE`, `LLM_TIMEOUT`, `LLM_HTTP_*`) — exit 3.
+`code-assist` пока заглушка (Д6, отдельный поток).
+
+**Живой запуск:** `node w1/wow.mjs gen --idea "быстрый способ проверять
+JSON-валидность в Node.js без внешних зависимостей" --tags dev-tools` →
+`w1-20261221-0001` (5 кандидатов, top-3, 2 rejected; критик прошёл со второй
+попытки, attempts=2). `user_eval` пуст — оценки пользователя ещё нет.
+
+**Проверка:** `node tools/test-w1.mjs` → 12/12; `node tools/test-ci.mjs` →
+22/22 suite; `node tools/verify-all.mjs` (FULL) → ALL FACTORY GATES GREEN
+(28/28 hermetic, 8/8 live) после добавления W1.
+
 ## 2026-12-21 — Stage 0 closure: NEX-08 fix, G12.0 in CI, full verify
 
 **Причина расхождения критериев Stage 0:** исходный текст опирался на

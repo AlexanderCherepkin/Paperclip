@@ -7,6 +7,7 @@
   "steps": [
     { "id": "syntax", "name": "Syntax check (bridge + lib)", "type": "hermetic", "ci_safe": true, "required": true, "kind": "syntax", "targets": ["nexus-bridge.mjs", "lib"] },
     { "id": "test-verify-failclosed", "name": "Verify: fail-closed mutations", "type": "hermetic", "ci_safe": true, "required": true, "kind": "script", "script": "tools/test-verify-failclosed.mjs", "expected": { "passed": 15, "total": 15 } },
+    { "id": "test-w1-smoke", "name": "W1: Wow Loop CLI smoke", "type": "hermetic", "ci_safe": true, "required": true, "kind": "script", "script": "tools/test-w1.mjs", "expected": { "passed": 12, "total": 12 } },
     { "id": "test-sanitize", "name": "Unit: sanitize", "type": "hermetic", "ci_safe": true, "required": true, "kind": "script", "script": "tools/test-sanitize.mjs", "expected": { "passed": 10, "total": 10 } },
     { "id": "test-watchdog", "name": "Unit: watchdog", "type": "hermetic", "ci_safe": true, "required": true, "kind": "script", "script": "tools/test-watchdog.mjs", "expected": { "passed": 10, "total": 10 } },
     { "id": "test-delegate", "name": "Unit: delegate", "type": "hermetic", "ci_safe": true, "required": true, "kind": "script", "script": "tools/test-delegate.mjs", "expected": { "passed": 16, "total": 16 } },

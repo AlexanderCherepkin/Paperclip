@@ -1,0 +1,202 @@
+# W1 — Wow Loop MVP
+
+**Статус:** W1 OPEN. Каркас и CLI реализованы 2026-12-22. Первый живой `gen`
+выполнен: `w1-20261221-0001` (5 кандидатов, топ-3, 2 rejected) — ждёт
+пользовательской оценки. Реальные семь дней и оценки пользователя ещё не
+собраны — H1 не опровергнута и не подтверждена.
+
+**База:** `main` = `401887a` (после PR #12); тег `v1.5.2-nexus-g12.0-ci`
+остаётся на `c0390fa` и не перемещается. Ветка W1 — `feat/w1-wow-loop`.
+
+W1 проверяет продуктовый контур:
+
+**идея → 5 режимов → 5 кандидатов → критик → топ-3 + отсев → оценка 1–5
++ «почему» → выбранный кандидат → first_step_30min → отметка applied →
+запись в `idea-log.json`.**
+
+W1 — минимальный контур. Он не использует вектора, эмбеддинги, проактивность,
+Telegram, Tavily, multi-GPU, кастомный домен или `PAPERCLIP_TOKEN`. Никаких
+внешних npm-зависимостей: только Node.js и встроенный `fetch`. Внешний HTTP
+разрешён только к LM Studio (`http://127.0.0.1:1234`).
+
+## Файлы
+
+```text
+w1/
+  wow.mjs                     # CLI: gen | eval | applied | stats | list
+  prompts/
+    inversion.md
+    analogy.md
+    constraints.md
+    future-back.md
+    strange-combination.md
+    critic.md
+    code-assist.md            # НЕ создаётся до Д6; см. Stage 1
+  idea-log.json               # schema w1-idea-log/v1, append-only
+  errors.log                  # локальный, в .gitignore; не коммитить
+  .gitignore
+  README-W1.md
+```
+
+`code-assist` пока заглушка с чистым отказом (exit 1). Это отдельный поток и
+отдельный лог; до Д6 его не смешивать с wow-flow.
+
+## Окружение
+
+- `LM_STUDIO_URL` — база, по умолчанию из `lib/config.mjs`
+  (`http://127.0.0.1:1234`).
+- `LM_MODEL` — id модели. По умолчанию берётся `MODEL_NAME` из
+  `lib/config.mjs`. Фактический OpenAI-совместимый id в LM Studio —
+  `my models` (отображаемое имя лежит в основе Qwen4-35B-A3B-Q4_K_M).
+- `LM_ENDPOINT` — полный URL; если не задан, собирается как
+  `${LM_STUDIO_URL}/v1/chat/completions`.
+- `W1_LM_TIMEOUT_MS` — таймаут одного вызова, по умолчанию 60000.
+- `W1_DEBUG=1` — печатать сырой content модели в stderr.
+- `W1_HOME` — переопределить каталог W1 (используется hermetic-тестом).
+
+## CLI
+
+```text
+node w1/wow.mjs gen --idea "..." [--tags a,b] [--modes all|inversion,analogy]
+node w1/wow.mjs eval <entry-id> --candidate <idx> --score 1..5 --why "..." [--wow] [--chosen <idx>]
+node w1/wow.mjs applied <entry-id> --note "что сделано"
+node w1/wow.mjs stats [--since 7d]
+node w1/wow.mjs list [--since 7d] [--applied] [--wow]
+```
+
+- `gen`: 5 режимов (или подмножество) → кандидаты → критик → запись в
+  `idea-log.json`. Запись создаётся только после успешной валидации всех
+  ответов. При ошибке запись не создаётся.
+- `eval`: требует непустые `--score` и `--why`. Повторный `eval` того же
+  кандидата заменяет его оценку. `--chosen` необязателен; если он не задан и
+  `chosen` ещё пуст, выбирается кандидат с максимальным score (при равенстве —
+  меньший `candidate_idx`). `--wow` ставит `wow: true`.
+- `applied`: требует непустые `--note` и уже выбранного `chosen`. Ставит
+  `applied: true`, `applied_at`, `applied_note`. Ставить только после реально
+  выполненного шага.
+- `stats`: считает entries, candidates, scores, avg score, high (>=4), wow,
+  applied, уникальные дни, `streak (max)`, `streak (cur)`, PARSE_FAIL+ и
+  распределение по режимам. Не падает на пустом логе.
+- `list`: таблица записей, фильтры `--since`, `--applied`, `--wow`.
+- `--since`: поддерживаются `7d` и `24h`.
+
+Коды выхода: `0` — успех, `1` — usage/файл/лог, `2` — invalid JSON или
+невалидная схема ответа после ретрая, `3` — транспорт (LM_OFFLINE, LLM_TIMEOUT,
+LLM_HTTP_*).
+
+## Формат ответа модели
+
+Режим возвращает один JSON-объект с непустыми строками:
+
+```json
+{"title":"...","one_liner":"...","why_non_obvious":"...","first_step_30min":"...","risk":"..."}
+```
+
+Критик возвращает:
+
+```json
+{"top3":[{"candidate_idx":2,"rank":1,"reason":"...","first_step_refined":"...","effort_min":25,"dependencies":[]}],"rejected":[{"candidate_idx":4,"reason":"..."}]}
+```
+
+Для `--modes all` критик обязан вернуть 3 top3 и 2 rejected. Для подмножества
+из N кандидатов: `top3` длины `min(3,N)`, `rejected` длины `N-min(3,N)`.
+Имя ключа `top3` сохраняется. Валидатор проверяет длины, диапазоны
+`candidate_idx`, уникальность, полное распределение всех кандидатов,
+`rank` 1..nTop, `effort_min` 1..30 и `dependencies` как массив строк.
+
+Парсер защитный: берёт от первого `{` до последнего `}`. При ошибке парсинга
+или валидации делает один ретрай с тем же промптом; после второй ошибки
+пишет `PARSE_FAIL`/`VALIDATION_FAIL` в `errors.log`, запись не создаёт и
+завершается кодом 2. Транспортные ошибки не ретраятся: `LM_OFFLINE`,
+`LLM_TIMEOUT`, `LLM_HTTP_<code>` → код 3 и запись в `errors.log`.
+При `PARSE_FAIL > 10%` упрощать промпты, а не усложнять парсер.
+
+Температура: режимы 0.8, критик 0.3; `max_tokens` 600. Модель по умолчанию —
+из конфигурации; переопределяется `LM_MODEL`.
+
+## Контекст и память (P4)
+
+Перед генерацией строится текстовый контекст (без эмбеддингов): последние 20
+записей + записи, у которых пересекаются теги с `--tags`; дубликаты
+объединяются, общий размер ограничен 4000 символов. В контексте есть id, теги,
+исходная идея, оценки, «почему», флаги WOW/APPLIED и выбранный/первый кандидат.
+Новые идеи должны учитывать прошлые «не вау».
+
+Если два кандидата совпадают по `title` или `one_liner` (нормализованно),
+`gen` печатает предупреждение `duplicate candidates`. Это сигнал для P2/Д3,
+а не автоматический отказ.
+
+## Схема `idea-log.json`
+
+```json
+{
+  "schema": "w1-idea-log/v1",
+  "created_at": "2026-12-21T21:17:59.933Z",
+  "entries": []
+}
+```
+
+Запись: `id` (`w1-YYYYMMDD-NNNN` по UTC), `ts`, `idea`, `tags`,
+`candidates[]`, `critic{top3[],rejected[]}`, `user_eval{scores[],chosen,wow,
+applied,applied_at,applied_note}`, `meta{model,latency_ms,tokens_in,tokens_out,
+critic_latency_ms,attempts_total}`. Файл append-only: `gen` добавляет запись
+один раз; `eval`/`applied` меняют только `user_eval`. `candidates` и `critic`
+не переписываются. Запись сохраняется атомарно через временный файл и rename.
+
+## Критерии выхода W1 (7 дней)
+
+| Критерий | Порог |
+| --- | --- |
+| Идей сгенерировано | ≥ 20 |
+| Кандидатов с оценкой 4–5 | ≥ 6 |
+| applied: true | ≥ 3 |
+| Дней подряд с отметкой | 5 |
+| Работа без Tavily и без интернета | да |
+| idea-log.json валиден | да |
+| stats --since 7d не падает | да |
+| W1 smoke в test-ci.mjs | да |
+| verify-all.mjs включает W1 | да |
+| PARSE_FAIL | ≤ 10% |
+
+Если критерий не выполнен — это фиксируется как «не подтверждено», а не как
+«выполнено». Провал P5 → уменьшить минимум до 5 минут, не увеличивать
+нагрузку. Слабые критерии «вау» → ужесточить критерии, не менять цель.
+
+## Проверка
+
+Hermetic-тест не требует LM Studio:
+
+```sh
+node tools/test-w1.mjs
+```
+
+Он поднимает локальный mock HTTP-сервер и проверяет CLI на временном
+`W1_HOME`: help/usage, `stats` и `list` на пустом логе, успешный `gen` с пятью
+режимами и критиком, `eval`/`applied`/`stats`/`list`, теги и контекст,
+подмножество режимов, дубликаты, ретрай парсинга, постоянный PARSE_FAIL,
+невалидный критик, LM_OFFLINE, HTTP-ошибку и таймаут.
+
+Живой запуск (LM Studio должен отвечать на `http://127.0.0.1:1234`):
+
+```sh
+curl -s http://127.0.0.1:1234/v1/models
+node w1/wow.mjs gen --idea "быстрый способ проверять JSON-валидность в Node.js" --tags dev-tools
+node w1/wow.mjs eval <id> --candidate 2 --score 5 --why "неожиданно, шаг 30 мин, хочу попробовать" --wow
+node w1/wow.mjs applied <id> --note "сделал шаг: ..."
+node w1/wow.mjs stats --since 7d
+node w1/wow.mjs list --since 7d
+```
+
+Оценки и `applied` — только реальные, пользовательские. Агент не должен
+выдумывать оценки. `idea-log.json` коммитится: это артефакт доказательства
+W1. `errors.log` не коммитится.
+
+## Порядок дней
+
+Д1 — каркас и первый `gen`; Д2 — `eval`/`applied`/`stats`/`list`, P1 baseline;
+Д3 — диверсификация режимов (P2); Д4 — критик и `first_step_30min` (P3);
+Д5 — память и retrieval (P4); Д6 — `code-assist` отдельным потоком (P6);
+Д7 — метрики, топ-3, вывод по H1, W1 smoke в CI и verify-all (P5, P7, P8).
+PR в `main` — только после явного подтверждения; тег — только после зелёного
+CI и проверки `HEAD == tag^{commit}`. Опубликованный тег без отдельного
+решения не перемещать.
