@@ -327,11 +327,11 @@
       },
       "user_eval": {
         "scores": [],
-        "chosen": null,
+        "chosen": 5,
         "wow": null,
-        "applied": false,
-        "applied_at": null,
-        "applied_note": null
+        "applied": true,
+        "applied_at": "2026-12-21T22:32:24.314Z",
+        "applied_note": "chosen=5. Созданы w1/context-ledger.jsonl (10 строк: assertion/retraction/preference) и w1/reduce.mjs на Node (не Python). Проверено: current state — 5 active assertions, 3 active preferences, 1 retracted; w1.applied=3 (id5), старый id3 applied=2 отозван id4; --at 2026-12-21T22:15:00Z показывает applied=2 (6 of 10); --json валиден; unresolved ref, duplicate active key и bad JSON завершаются exit 1."
       },
       "meta": {
         "model": "my models",

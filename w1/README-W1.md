@@ -11,7 +11,7 @@
 **Батч 2026-12-22:** добавлены `gen` по темам verification/workflow,
 memory/continuity и w1/habit — записи `w1-20261221-0002`,
 `w1-20261221-0003`, `w1-20261221-0004`. Всего 4 входа / 20 кандидатов;
-пользовательских оценок 0, applied 3 (0001/`idx=3`, 0002/`idx=4`, 0004/`idx=1`). Кандидаты и топ-3 ждут выбора
+пользовательских оценок 0, applied 4 (0001/`idx=3`, 0002/`idx=4`, 0003/`idx=5`, 0004/`idx=1`). Кандидаты и топ-3 ждут выбора
 пользователя.
 
 **Шаг 0002/4 (2026-12-22):** добавлен `tools/decision-log.mjs` (Node; без хука,
@@ -32,6 +32,15 @@ memory/continuity и w1/habit — записи `w1-20261221-0002`,
 0002/`idx=2`, 0002/`idx=3`. Проверено: 5/5 строк, по 3 поля, даты
 2026-12-22. Для `w1-20261221-0004` записаны `chosen=1` (без score) и
 `applied=true`.
+
+**Шаг 0003/5 (2026-12-22):** созданы `w1/context-ledger.jsonl` (10 строк:
+`assertion`/`retraction`/`preference` за текущую сессию) и `w1/reduce.mjs`
+на Node (не Python). `reduce.mjs` поддерживает `--file`, `--at <ISO>`, `--json`.
+На текущем журнале: 5 активных assertions, 3 активных preferences, 1
+retracted (id3 `w1.applied=2` отозван id4, активен id5 `w1.applied=3`).
+`--at 2026-12-21T22:15:00Z` до отмены показывает `w1.applied=2` (6 of 10).
+Ошибки: unresolved ref, duplicate active key, bad JSON → exit 1. Для
+`w1-20261221-0003` записаны `chosen=5` (без score) и `applied=true`.
 
 **База:** на старте W1 `main` = `401887a`; PR #13 влит в `main`
 (`1884a80`), PR #14 — evidence первого шага (`1f2f560`). Тег
@@ -63,6 +72,8 @@ w1/
     code-assist.md            # НЕ создаётся до Д6; см. Stage 1
   idea-log.json               # schema w1-idea-log/v1, append-only
   rejections.md               # 5 строк: дата | что отклонено | почему
+  context-ledger.jsonl        # append-only журнал: assertion/retraction/preference
+  reduce.mjs                 # Node-reducer: состояние на сейчас или на --at
   errors.log                  # локальный, в .gitignore; не коммитить
   .gitignore
   README-W1.md

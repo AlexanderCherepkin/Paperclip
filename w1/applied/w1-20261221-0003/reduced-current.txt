@@ -1,0 +1,17 @@
+current state: C:\PAPERCLIP\w1\context-ledger.jsonl (10 of 10 journal lines)
+active assertions: 5; active preferences: 3; retracted: 1
+
+ASSERTIONS (current)
+  [1] w1.status = OPEN
+  [2] w1.entries = 4
+  [5] w1.applied = 3
+  [6] w1.scores = 0
+  [7] w1.first_step.0001 = failed: prefix validity is not monotone
+
+PREFERENCES (current)
+  [8] language = ru
+  [9] implementation_language = Node.js; no Python
+  [10] user_eval = only real user ratings; do not invent numeric scores
+
+RETRACTED
+  [3] by [4]: Step 0004/1 applied; applied count is now 3.
