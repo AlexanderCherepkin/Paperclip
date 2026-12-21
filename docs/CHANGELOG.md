@@ -61,6 +61,16 @@ Mechanism gap: CLI не имеет `choose`; chosen без score ставитс�
 (`2026-12-21T22:20:59.788Z`). Applied threshold 3/3 reached; scores still 0;
 days 1/5.
 
+**Шаг 0003/5 (2026-12-22):** созданы `w1/context-ledger.jsonl` (10 строк:
+`assertion`/`retraction`/`preference` за текущую сессию) и `w1/reduce.mjs`
+на Node (не Python). Reducer поддерживает `--file`, `--at <ISO>`, `--json`.
+Текущее состояние: 5 active assertions, 3 active preferences, 1 retracted
+(id3 `w1.applied=2` отозван id4; id5 `w1.applied=3` активен). На
+`--at 2026-12-21T22:15:00Z` видно прежнее `w1.applied=2` (6 of 10 строк).
+Unresolved ref, duplicate active key и bad JSON → exit 1. Для
+`w1-20261221-0003` записаны `chosen=5` (без score) и `applied=true`
+(`2026-12-21T22:32:24.314Z`). Applied 4/4 (100%); scores 0; days 1/5.
+
 **Проверка:** `node tools/test-w1.mjs` → 12/12; `node tools/test-ci.mjs` →
 22/22 suite; `node tools/verify-all.mjs` (FULL) → ALL FACTORY GATES GREEN
 (28/28 hermetic, 8/8 live) после добавления W1.

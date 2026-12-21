@@ -1,0 +1,12 @@
+state at 2026-12-21T22:15:00Z: C:\PAPERCLIP\w1\context-ledger.jsonl (6 of 10 journal lines)
+active assertions: 4; active preferences: 2; retracted: 0
+
+ASSERTIONS (current)
+  [1] w1.status = OPEN
+  [2] w1.entries = 4
+  [3] w1.applied = 2
+  [7] w1.first_step.0001 = failed: prefix validity is not monotone
+
+PREFERENCES (current)
+  [8] language = ru
+  [10] user_eval = only real user ratings; do not invent numeric scores

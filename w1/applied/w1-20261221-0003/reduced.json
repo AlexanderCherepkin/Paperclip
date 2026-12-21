@@ -1,0 +1,74 @@
+{
+  "ledger": "C:\\PAPERCLIP\\w1\\context-ledger.jsonl",
+  "at": null,
+  "records_considered": 10,
+  "records_total": 10,
+  "active_assertions": [
+    {
+      "id": 1,
+      "key": "w1.status",
+      "value": "OPEN",
+      "session": "w1-2026-12-22",
+      "ts": "2026-12-21T21:23:08.866Z"
+    },
+    {
+      "id": 2,
+      "key": "w1.entries",
+      "value": "4",
+      "session": "w1-2026-12-22",
+      "ts": "2026-12-21T21:57:00.847Z"
+    },
+    {
+      "id": 5,
+      "key": "w1.applied",
+      "value": "3",
+      "session": "w1-2026-12-22",
+      "ts": "2026-12-21T22:20:59.788Z"
+    },
+    {
+      "id": 6,
+      "key": "w1.scores",
+      "value": "0",
+      "session": "w1-2026-12-22",
+      "ts": "2026-12-21T22:20:59.788Z"
+    },
+    {
+      "id": 7,
+      "key": "w1.first_step.0001",
+      "value": "failed: prefix validity is not monotone",
+      "session": "w1-2026-12-22",
+      "ts": "2026-12-21T21:43:20.368Z"
+    }
+  ],
+  "active_preferences": [
+    {
+      "id": 8,
+      "key": "language",
+      "value": "ru",
+      "session": "w1-2026-12-22",
+      "ts": "2026-12-21T21:23:08.866Z"
+    },
+    {
+      "id": 9,
+      "key": "implementation_language",
+      "value": "Node.js; no Python",
+      "session": "w1-2026-12-22",
+      "ts": "2026-12-21T22:31:36.601Z"
+    },
+    {
+      "id": 10,
+      "key": "user_eval",
+      "value": "only real user ratings; do not invent numeric scores",
+      "session": "w1-2026-12-22",
+      "ts": "2026-12-21T21:23:08.866Z"
+    }
+  ],
+  "retracted": [
+    {
+      "target_id": 3,
+      "retracted_by": 4,
+      "reason": "Step 0004/1 applied; applied count is now 3.",
+      "ts": "2026-12-21T22:20:59.788Z"
+    }
+  ]
+}
