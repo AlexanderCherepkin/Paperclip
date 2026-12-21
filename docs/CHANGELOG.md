@@ -26,6 +26,29 @@ merge PR #10 не был оформлен в PR.
 `node tools/test-g12-multi-worker.mjs` → 6/6; `node tools/verify-all.mjs`
 (FULL) → `ALL FACTORY GATES GREEN (27/27 hermetic, 8/8 live)`.
 
+## 2026-12-21 — G10 reconstructed and verified (hard closure)
+
+**Контекст:** отдельного файла G10 в архиве не было, и гейт не оценивался.
+Добавлен `docs/G10-core-foundation.md` — реконструкция описания G10. Проверка
+`git log --all --grep=G10`, PR и CI нашла оригинальные артефакты G10, поэтому
+закрытие стало **hard**, а не soft.
+
+**Фактический G10 (по оригинальным артефактам):** CI smoke pipeline и main
+ruleset — PR #2 (`feat/g10-ci-smoke`), коммиты `87a7730` и `3634a89`, merge
+`cbb157d`, annotated tag `v1.3.0-nexus-g10-ci` (tag-object `191780d0…`),
+CI runs `50315625812` (PR) и `50316707387` (main) — success, ruleset `main`
+active. PR #2 добавил `.github/workflows/ci.yml`, `tools/test-ci.mjs`
+(4 suite, 49 тестов) и `docs/CI.md`.
+
+**Поправки к мягкой реконструкции:** `config.mjs`, `lib/`, `gpu-lock.mjs` и
+`verify-all.mjs` существовали до G10 и не входили в PR #2; в `cbb157d` нет
+экспортов `NEXUS_WORKER_ID`/`NEXUS_TAVILY_BASE_URL` и нет sync `isHeld()`;
+пустой `.env` не был критерием G10. Подробности — в
+`docs/G10-core-foundation.md`.
+
+**Границы:** G10 — инфраструктура; он не доказывает H1 и не заменяет W1.
+H1 не опровергнута; W1 не начат.
+
 ## 2026-12-19 — Очистка устаревших артефактов
 
 Удалены случайные пустые файлы (`moved`, `вложен`), старые дубли бэкапов моста
