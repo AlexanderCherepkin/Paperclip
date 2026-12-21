@@ -1,5 +1,31 @@
 # Changelog фабрики Nexus Works
 
+## 2026-12-21 — Stage 0 closure: NEX-08 fix, G12.0 in CI, full verify
+
+**Причина расхождения критериев Stage 0:** исходный текст опирался на
+входные артефакты с HEAD `7e1402a` и не учитывал аудит и PR #9/#10 от
+19.12.2026. Ветка `feat/g12-0-ci-integration` была переиспользована под
+PR #9 (аудит + 19 suites), а `test-g12-multi-worker` в CI не попал: он
+закреплял per-worker GPU lock (NEX-08). PR #10 добавил fail-closed verify,
+но `test-verify-failclosed` тоже остался вне CI; коммит `aea02d9` после
+merge PR #10 не был оформлен в PR.
+
+**Исправлено:**
+- **NEX-08 (инвариант 8):** GPU-lock снова один на хост — `inference.lock`
+  при любом `NEXUS_WORKER_ID`; `workerId`/`workerLabel` пишутся в payload
+  только как метаданные и не создают отдельный lock-файл.
+- `tools/test-g12-multi-worker.mjs`: A2 проверяет, что разные воркеры
+  (w1, w2) не могут одновременно держать GPU-lock; A3 — освобождение
+  w1 → захват w2 с worker metadata. Red→green на старом/новом коде.
+- **CI smoke 21 suite:** добавлены `g12-multi-worker` (6 тестов) и
+  `verify-failclosed` (15 тестов); `test-g12-multi-worker` помечен
+  `ci_safe: true` в `tools/verify-manifest.json`.
+- `docs/CI.md`: актуальные счётчики и раздел fail-closed verify.
+
+**Проверка:** `node tools/test-ci.mjs` → 21/21 suites passed;
+`node tools/test-g12-multi-worker.mjs` → 6/6; `node tools/verify-all.mjs`
+(FULL) → `ALL FACTORY GATES GREEN (27/27 hermetic, 8/8 live)`.
+
 ## 2026-12-19 — Очистка устаревших артефактов
 
 Удалены случайные пустые файлы (`moved`, `вложен`), старые дубли бэкапов моста

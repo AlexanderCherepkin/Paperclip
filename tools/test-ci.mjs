@@ -20,6 +20,7 @@ const CI_SUITES = [
   { name: 'gpu-lock',   file: 'tools/test-gpu-lock.mjs',    expected: 7 },
   { name: 'gpu-lock-ownership', file: 'tools/test-gpu-lock-ownership.mjs' },
   { name: 'gpu-lock-takeover', file: 'tools/test-gpu-lock-takeover-race.mjs' },
+  { name: 'g12-multi-worker', file: 'tools/test-g12-multi-worker.mjs', expected: 6 },
   { name: 'roles',      file: 'tools/test-roles.mjs',      expected: 8 },
   { name: 'llm',        file: 'tools/test-llm.mjs',        expected: 8 },
   { name: 'validate',   file: 'tools/test-validate.mjs',   expected: 10 },
@@ -31,6 +32,7 @@ const CI_SUITES = [
   { name: 'run-binding', file: 'tools/test-run-binding.mjs' },
   { name: 'auditor-fallback', file: 'tools/test-auditor-fallback.mjs' },
   { name: 'failure-rollback', file: 'tools/test-failure-rollback.mjs' },
+  { name: 'verify-failclosed', file: 'tools/test-verify-failclosed.mjs', expected: 15 },
 ];
 
 function runSuite(suite) {
