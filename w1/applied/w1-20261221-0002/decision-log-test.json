@@ -1,0 +1,14 @@
+{
+  "schema": "decision-log/v1",
+  "generated_at": "2026-12-21T22:13:41.534Z",
+  "base": "main",
+  "head": "aa7b7953fc28906f7663f5368af50696c3f2f722",
+  "branch": "evidence/decision-log-test",
+  "files": [
+    {
+      "path": "docs/CHANGELOG.md",
+      "sha256": "d7f700fd88555bfec8c91c36d45e54222262df42f86a2fcfe67ea552c091945f",
+      "size": 14805
+    }
+  ]
+}

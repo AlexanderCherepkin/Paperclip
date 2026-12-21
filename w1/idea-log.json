@@ -217,11 +217,11 @@
       },
       "user_eval": {
         "scores": [],
-        "chosen": null,
+        "chosen": 4,
         "wow": null,
-        "applied": false,
-        "applied_at": null,
-        "applied_note": null
+        "applied": true,
+        "applied_at": "2026-12-21T22:14:01.130Z",
+        "applied_note": "chosen=4. Создан tools/decision-log.mjs (Node, без хука и без GPG). Тест на ветке evidence/decision-log-test: изменён docs/CHANGELOG.md, получен .decision-log/aa7b7953fc28.json с schema=decision-log/v1, head=aa7b7953fc28906f7663f5368af50696c3f2f722, files[0]={path:'docs/CHANGELOG.md',sha256:d7f700fd88555bfec8c91c36d45e54222262df42f86a2fcfe67ea552c091945f,size:14805}. Ветка удалена, main не тронут."
       },
       "meta": {
         "model": "my models",

@@ -37,8 +37,20 @@ JSON-валидность в Node.js без внешних зависимост�
 `verification/workflow`, `memory/continuity`, `w1/habit` →
 `w1-20261221-0002`, `w1-20261221-0003`, `w1-20261221-0004` (по 5
 кандидатов, top-3, 2 rejected; все вызовы с первой попытки). Итого 4 входа /
-20 кандидатов; `user_eval.scores` 0; `applied` 1. Кандидаты ждут оценки и
+20 кандидатов; `user_eval.scores` 0; `applied` 2 (0001/3, 0002/4). Кандидаты ждут оценки и
 выбора пользователя.
+
+**Шаг 0002/4 (2026-12-22):** добавлен `tools/decision-log.mjs` — Node-скрипт
+читает `git diff --name-only <base>...HEAD`, считает SHA-256 и размер
+изменённых файлов, пишет `.decision-log/<head-12hex>.json` со schema
+`decision-log/v1`. Без хука, без коммита из скрипта, без GPG. Проверка на
+временной ветке `evidence/decision-log-test` (изменён `docs/CHANGELOG.md`):
+output `files: 1`; `head=aa7b7953fc28906f7663f5368af50696c3f2f722`,
+`files[0]={path:'docs/CHANGELOG.md',sha256:'d7f700fd88555bfec8c91c36d45e54222262df42f86a2fcfe67ea552c091945f',size:14805}`.
+Ветка и `.decision-log/` удалены, `main` не тронут. Для
+`w1-20261221-0002` записаны `chosen=4`, `applied=true`; `scores` пуст.
+Mechanism gap: CLI не имеет `choose`; chosen без score ставится ручной
+правкой `idea-log.json`.
 
 **Проверка:** `node tools/test-w1.mjs` → 12/12; `node tools/test-ci.mjs` →
 22/22 suite; `node tools/verify-all.mjs` (FULL) → ALL FACTORY GATES GREEN
