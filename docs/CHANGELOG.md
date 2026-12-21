@@ -37,7 +37,7 @@ JSON-валидность в Node.js без внешних зависимост�
 `verification/workflow`, `memory/continuity`, `w1/habit` →
 `w1-20261221-0002`, `w1-20261221-0003`, `w1-20261221-0004` (по 5
 кандидатов, top-3, 2 rejected; все вызовы с первой попытки). Итого 4 входа /
-20 кандидатов; `user_eval.scores` 0; `applied` 2 (0001/3, 0002/4). Кандидаты ждут оценки и
+20 кандидатов; `user_eval.scores` 0; `applied` 3 (0001/3, 0002/4, 0004/1). Кандидаты ждут оценки и
 выбора пользователя.
 
 **Шаг 0002/4 (2026-12-22):** добавлен `tools/decision-log.mjs` — Node-скрипт
@@ -51,6 +51,15 @@ output `files: 1`; `head=aa7b7953fc28906f7663f5368af50696c3f2f722`,
 `w1-20261221-0002` записаны `chosen=4`, `applied=true`; `scores` пуст.
 Mechanism gap: CLI не имеет `choose`; chosen без score ставится ручной
 правкой `idea-log.json`.
+
+**Шаг 0004/1 (2026-12-22):** создан `w1/rejections.md` — 5 строк формата
+`дата | что отклонено | одна фраза почему`, без категорий и тегов. Пять
+реальных отклонений: провал 0001/`idx=3` (бинарный поиск по валидности
+префиксов) и rejected-кандидаты 0001/`idx=1`, 0001/`idx=2`, 0002/`idx=2`,
+0002/`idx=3`. Проверено: 5/5 строк, по 3 поля, даты 2026-12-22. Для
+`w1-20261221-0004` записаны `chosen=1` (без score), `applied=true`
+(`2026-12-21T22:20:59.788Z`). Applied threshold 3/3 reached; scores still 0;
+days 1/5.
 
 **Проверка:** `node tools/test-w1.mjs` → 12/12; `node tools/test-ci.mjs` →
 22/22 suite; `node tools/verify-all.mjs` (FULL) → ALL FACTORY GATES GREEN
