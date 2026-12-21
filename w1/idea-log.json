@@ -437,11 +437,11 @@
       },
       "user_eval": {
         "scores": [],
-        "chosen": null,
+        "chosen": 1,
         "wow": null,
-        "applied": false,
-        "applied_at": null,
-        "applied_note": null
+        "applied": true,
+        "applied_at": "2026-12-21T22:20:59.788Z",
+        "applied_note": "chosen=1. Создан w1/rejections.md — 5 строк формата «дата | что отклонено | одна фраза почему», без категорий и тегов. Взяты 5 реальных отклонений: провал 0001/idx=3 (бинарный поиск по префиксам), rejected 0001/idx=1, 0001/idx=2, 0002/idx=2, 0002/idx=3. Проверка: 5/5 строк, по 3 поля, дата 2026-12-22."
       },
       "meta": {
         "model": "my models",
