@@ -98,11 +98,11 @@
       },
       "user_eval": {
         "scores": [],
-        "chosen": null,
+        "chosen": 3,
         "wow": null,
-        "applied": false,
-        "applied_at": null,
-        "applied_note": null
+        "applied": true,
+        "applied_at": "2026-12-21T21:43:20.368Z",
+        "applied_note": "Пользователь выбрал кандидата idx=3 («Моя идея первая»). Выполнен first_step: проверены 5 битых JSON; гипотеза бинарного поиска по валидности префиксов опровергнута — валидность префиксов не монотонна; для 4 из 5 результат не совпал с позицией ошибки. Node 26 JSON.parse даёт position/line/column, но это не исходный механизм. См. w1/applied/w1-20261221-0001/result.txt."
       },
       "meta": {
         "model": "my models",
