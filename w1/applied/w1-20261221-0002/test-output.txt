@@ -1,0 +1,3 @@
+decision-log written: C:\PAPERCLIP\.decision-log\aa7b7953fc28.json
+files: 1
+next: git add .decision-log && git commit -m "decision-log: <branch>"
