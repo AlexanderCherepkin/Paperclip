@@ -61,7 +61,7 @@ Telegram, Tavily, multi-GPU, кастомный домен или `PAPERCLIP_TOK
 
 ```text
 w1/
-  wow.mjs                     # CLI: gen | eval | applied | stats | list
+  wow.mjs                     # CLI: gen | choose | eval | applied | stats | list
   prompts/
     inversion.md
     analogy.md
@@ -99,7 +99,8 @@ w1/
 
 ```text
 node w1/wow.mjs gen --idea "..." [--tags a,b] [--modes all|inversion,analogy]
-node w1/wow.mjs eval <entry-id> --candidate <idx> --score 1..5 --why "..." [--wow] [--chosen <idx>]
+node w1/wow.mjs choose <entry-id> --candidate <idx>
+node w1/wow.mjs eval <entry-id> --candidate <idx> --score 1..5 --why "..." [--wow|--no-wow] [--chosen <idx>]
 node w1/wow.mjs applied <entry-id> --note "что сделано"
 node w1/wow.mjs stats [--since 7d]
 node w1/wow.mjs list [--since 7d] [--applied] [--wow]
@@ -108,10 +109,15 @@ node w1/wow.mjs list [--since 7d] [--applied] [--wow]
 - `gen`: 5 режимов (или подмножество) → кандидаты → критик → запись в
   `idea-log.json`. Запись создаётся только после успешной валидации всех
   ответов. При ошибке запись не создаётся.
+- `choose`: ставит только `chosen` и не меняет `scores`, `wow`, `applied`.
+  Нужен, когда кандидат взят в работу до численной оценки. Повторный `choose`
+  заменяет выбранного кандидата.
 - `eval`: требует непустые `--score` и `--why`. Повторный `eval` того же
   кандидата заменяет его оценку. `--chosen` необязателен; если он не задан и
   `chosen` ещё пуст, выбирается кандидат с максимальным score (при равенстве —
-  меньший `candidate_idx`). `--wow` ставит `wow: true`.
+  меньший `candidate_idx`). Явный `choose` не перезаписывается. `--wow` ставит
+  `wow: true`, `--no-wow` — `wow: false`; вместе их передавать нельзя. Без
+  флага значение `wow` не меняется.
 - `applied`: требует непустые `--note` и уже выбранного `chosen`. Ставит
   `applied: true`, `applied_at`, `applied_note`. Ставить только после реально
   выполненного шага.
@@ -121,10 +127,10 @@ node w1/wow.mjs list [--since 7d] [--applied] [--wow]
 - `list`: таблица записей, фильтры `--since`, `--applied`, `--wow`.
 - `--since`: поддерживаются `7d` и `24h`.
 
-**Mechanism gap (2026-12-22):** в CLI нет команды `choose`. `chosen` без
-численной оценки (`0001/idx=3`, `0002/idx=4`) записывается ручной правкой
-`idea-log.json`; `applied` после этого работает. Добавить
-`choose <entry-id> --candidate N` позже — это не блокер текущего шага.
+**Выбор без оценки:** `choose` отделён от `eval` и не выдумывает score.
+Исторические `chosen` для `0001/idx=3`, `0002/idx=4`, `0003/idx=5`,
+`0004/idx=1` были записаны ручной правкой до появления команды; их `scores`
+остаются пустыми.
 
 Коды выхода: `0` — успех, `1` — usage/файл/лог, `2` — invalid JSON или
 невалидная схема ответа после ретрая, `3` — транспорт (LM_OFFLINE, LLM_TIMEOUT,
@@ -218,9 +224,16 @@ node tools/test-w1.mjs
 
 Он поднимает локальный mock HTTP-сервер и проверяет CLI на временном
 `W1_HOME`: help/usage, `stats` и `list` на пустом логе, успешный `gen` с пятью
-режимами и критиком, `eval`/`applied`/`stats`/`list`, теги и контекст,
+режимами и критиком, `choose`, `eval`/`--no-wow`/`applied`/`stats`/`list`, теги и контекст,
 подмножество режимов, дубликаты, ретрай парсинга, постоянный PARSE_FAIL,
 невалидный критик, LM_OFFLINE, HTTP-ошибку и таймаут.
+
+Регрессии механических инструментов также герметичны и входят в `test-ci`:
+
+```sh
+node tools/test-w1-decision-log.mjs   # временный git-репозиторий, без remote
+node tools/test-w1-ledger.mjs         # reducer, --at, --json и fail-closed ошибки
+```
 
 Живой запуск (LM Studio должен отвечать на `http://127.0.0.1:1234`):
 
