@@ -299,7 +299,7 @@ try {
     for (const request of requests) {
       assert.equal(request.body.model, 'mock-model');
       assert.equal(request.body.stream, false);
-      assert.equal(request.body.max_tokens, 600);
+      assert.equal(request.body.max_tokens, request.critic ? 1200 : 600);
       if (!request.critic) assert.match(request.text, /Fast JSON checks in Node\.js/);
       assert.ok(!request.text.includes('{{IDEA}}'));
       assert.ok(!request.text.includes('{{CONTEXT}}'));
