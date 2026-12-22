@@ -636,7 +636,7 @@ async function cmdGen(args) {
       result = await callAndParse({
         messages,
         temperature: 0.3,
-        max_tokens: 600,
+        max_tokens: 1200,
         validate: (obj) => validateCritic(obj, nCand),
       });
     } catch (error) {
