@@ -1,5 +1,24 @@
 # Changelog фабрики Nexus Works
 
+## 2026-12-22 — W1: `choose`, явный `--no-wow` и P8-покрытие инструментов
+
+**Что изменено:** в `w1/wow.mjs` добавлена команда
+`choose <entry-id> --candidate N`. Она меняет только `user_eval.chosen` и не
+выдумывает score. `eval` получил явный `--no-wow` (`wow: false`); `--wow` и
+`--no-wow` вместе — usage error без записи в лог. Явный `choose` не
+перезаписывается автоматическим выбором по score при последующем `eval`.
+Исторические ручные `chosen` в `idea-log.json` не переписывались; W1 остаётся
+OPEN, H1 не подтверждена и не опровергнута.
+
+**P8-покрытие:** `tools/test-w1.mjs` расширен до 13 hermetic-тестов (включая
+разделение `choose`/`eval`, `--no-wow` и защиту от неоднозначных флагов).
+Добавлены `tools/test-w1-decision-log.mjs` (3 теста: временный git-репозиторий,
+SHA-256/размер, `<head-12hex>.json`, отсутствие коммита и артефакта без diff)
+и `tools/test-w1-ledger.mjs` (5 тестов: текущая проекция, `--json`, `--at` с
+включительной границей, unresolved ref, duplicate id/key, bad JSON).
+`test-ci` — 24/24 suite; manifest — 38 шагов (30 hermetic + 8 live).
+Полный `verify-all --pin` на финальной ревизии фиксируется отдельным receipt.
+
 ## 2026-12-22 — W1 «Wow Loop MVP»: каркас, CLI и hermetic smoke
 
 **Что добавлено:** `w1/wow.mjs` — CLI `gen | eval | applied | stats | list`

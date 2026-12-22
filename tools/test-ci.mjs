@@ -33,7 +33,9 @@ const CI_SUITES = [
   { name: 'auditor-fallback', file: 'tools/test-auditor-fallback.mjs' },
   { name: 'failure-rollback', file: 'tools/test-failure-rollback.mjs' },
   { name: 'verify-failclosed', file: 'tools/test-verify-failclosed.mjs', expected: 15 },
-  { name: 'w1-smoke', file: 'tools/test-w1.mjs', expected: 12 },
+  { name: 'w1-smoke', file: 'tools/test-w1.mjs', expected: 13 },
+  { name: 'w1-decision-log', file: 'tools/test-w1-decision-log.mjs', expected: 3 },
+  { name: 'w1-ledger', file: 'tools/test-w1-ledger.mjs', expected: 5 },
 ];
 
 function runSuite(suite) {

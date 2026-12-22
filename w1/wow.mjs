@@ -4,7 +4,8 @@
  *
  * Commands:
  *   gen      --idea "..." [--tags a,b] [--modes all|inversion,analogy]
- *   eval     <entry-id> --candidate <idx> --score 1..5 --why "..." [--wow] [--chosen <idx>]
+ *   choose   <entry-id> --candidate <idx>
+ *   eval     <entry-id> --candidate <idx> --score 1..5 --why "..." [--wow|--no-wow] [--chosen <idx>]
  *   applied  <entry-id> --note "что сделано"
  *   stats    [--since 7d]
  *   list     [--since 7d] [--applied] [--wow]
@@ -59,7 +60,8 @@ const USAGE = `w1/wow.mjs — W1 Wow Loop MVP
 
 Commands:
   gen      --idea "..." [--tags a,b] [--modes all|inversion,analogy]
-  eval     <entry-id> --candidate <idx> --score 1..5 --why "..." [--wow] [--chosen <idx>]
+  choose   <entry-id> --candidate <idx>
+  eval     <entry-id> --candidate <idx> --score 1..5 --why "..." [--wow|--no-wow] [--chosen <idx>]
   applied  <entry-id> --note "что сделано"
   stats    [--since 7d]
   list     [--since 7d] [--applied] [--wow]
@@ -698,8 +700,39 @@ async function cmdGen(args) {
   console.log(`next: node w1/wow.mjs eval ${id} --candidate <idx> --score 1..5 --why "..."`);
 }
 
+function cmdChoose(args) {
+  assertAllowedArgs(args, ['candidate'], 'choose');
+  if (typeof args._id !== 'string' || args._id === '') throw new W1Error('USAGE', 'choose: <entry-id> required');
+  if (args._.length > 0) throw new W1Error('USAGE', 'choose: too many positional arguments');
+  const id = args._id;
+  const candIdx = parseIntegerArg(args.candidate, 'choose: --candidate N required');
+
+  const log = readLog();
+  const entry = log.entries.find((item) => item && item.id === id);
+  if (!entry) throw new W1Error('USAGE', `choose: entry ${id} not found`);
+  if (!Array.isArray(entry.candidates)) throw new W1Error('LOG_INVALID', `entry ${id}: candidates is not an array`);
+  const candidate = entry.candidates.find((item) => item.idx === candIdx);
+  if (!candidate) {
+    throw new W1Error('USAGE', `choose: candidate ${candIdx} not in entry ${id} (valid: 1..${entry.candidates.length})`);
+  }
+
+  if (!entry.user_eval || typeof entry.user_eval !== 'object' || Array.isArray(entry.user_eval)) {
+    entry.user_eval = {};
+  }
+  const evalData = entry.user_eval;
+  if (!Array.isArray(evalData.scores)) evalData.scores = [];
+  if (!('wow' in evalData)) evalData.wow = null;
+  if (!('applied' in evalData)) evalData.applied = false;
+  if (!('applied_at' in evalData)) evalData.applied_at = null;
+  if (!('applied_note' in evalData)) evalData.applied_note = null;
+  evalData.chosen = candIdx;
+
+  writeLog(log);
+  console.log(`choose ${id}: chosen=${candIdx} (scores untouched: ${evalData.scores.length})`);
+}
+
 function cmdEval(args) {
-  assertAllowedArgs(args, ['candidate', 'score', 'why', 'wow', 'chosen'], 'eval');
+  assertAllowedArgs(args, ['candidate', 'score', 'why', 'wow', 'no-wow', 'chosen'], 'eval');
   if (typeof args._id !== 'string' || args._id === '') throw new W1Error('USAGE', 'eval: <entry-id> required');
   if (args._.length > 0) throw new W1Error('USAGE', 'eval: too many positional arguments');
   const id = args._id;
@@ -708,6 +741,10 @@ function cmdEval(args) {
   if (score < 1 || score > 5) throw new W1Error('USAGE', 'eval: --score 1..5 required');
   const why = requireArgString(args, 'why', 'eval: --why "..." is required').trim();
   ensureBoolFlag(args, 'wow', 'eval');
+  ensureBoolFlag(args, 'no-wow', 'eval');
+  if (args.wow === true && args['no-wow'] === true) {
+    throw new W1Error('USAGE', 'eval: --wow and --no-wow are mutually exclusive');
+  }
 
   const log = readLog();
   const entry = log.entries.find((item) => item && item.id === id);
@@ -748,10 +785,12 @@ function cmdEval(args) {
   }
 
   if (args.wow === true) evalData.wow = true;
+  else if (args['no-wow'] === true) evalData.wow = false;
 
   writeLog(log);
+  const wowSuffix = args.wow === true ? ' WOW' : args['no-wow'] === true ? ' NO-WOW' : '';
   console.log(
-    `eval ${id}: candidate ${candIdx} = ${score}${args.wow === true ? ' WOW' : ''}, chosen=${evalData.chosen}`
+    `eval ${id}: candidate ${candIdx} = ${score}${wowSuffix}, chosen=${evalData.chosen}`
   );
 }
 
@@ -766,7 +805,7 @@ function cmdApplied(args) {
   const entry = log.entries.find((item) => item && item.id === id);
   if (!entry) throw new W1Error('USAGE', `applied: entry ${id} not found`);
   if (!entry.user_eval || entry.user_eval.chosen == null) {
-    throw new W1Error('USAGE', `applied: entry ${id} has no chosen candidate — run eval first`);
+    throw new W1Error('USAGE', `applied: entry ${id} has no chosen candidate — run choose or eval first`);
   }
   entry.user_eval.applied = true;
   entry.user_eval.applied_at = nowIso();
@@ -929,6 +968,9 @@ async function run(argv) {
   switch (command) {
     case 'gen':
       await cmdGen(args);
+      return;
+    case 'choose':
+      cmdChoose(args);
       return;
     case 'eval':
       cmdEval(args);

@@ -226,6 +226,14 @@ try {
     assert.equal(result.code, 1);
     assert.match(result.stderr, /--candidate N required/);
 
+    result = await runCli(home, ['choose']);
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /choose: <entry-id> required/);
+
+    result = await runCli(home, ['choose', 'w1-xxx', '--candidate', '1']);
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /choose: entry w1-xxx not found/);
+
     result = await runCli(home, ['applied', 'w1-xxx', '--note', 'x']);
     assert.equal(result.code, 1);
     assert.match(result.stderr, /applied: entry w1-xxx not found/);
@@ -367,6 +375,76 @@ try {
     assert.match(result.stderr, /bad --since/);
 
     assert.equal(userEval.applied, true);
+  });
+
+  await test('choose records selection without scores; eval --no-wow sets explicit false', async () => {
+    const home = makeHome();
+    const entry = await makeEntry(home);
+    const id = entry.id;
+
+    let result = await runCli(home, ['choose', id, '--candidate', '3']);
+    assert.equal(result.code, 0, result.stderr || result.stdout);
+    assert.match(result.stdout, new RegExp(`choose ${id}: chosen=3 \\(scores untouched: 0\\)`));
+    let log = readLog(home);
+    let userEval = log.entries[0].user_eval;
+    assert.deepEqual(userEval, {
+      scores: [],
+      chosen: 3,
+      wow: null,
+      applied: false,
+      applied_at: null,
+      applied_note: null,
+    });
+    assert.deepEqual(log.entries[0].candidates, entry.candidates);
+    assert.deepEqual(log.entries[0].critic, entry.critic);
+
+    result = await runCli(home, [
+      'eval', id, '--candidate', '2', '--score', '5', '--why', 'explicitly not wow', '--no-wow',
+    ]);
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stdout, /candidate 2 = 5 NO-WOW, chosen=3/);
+    log = readLog(home);
+    userEval = log.entries[0].user_eval;
+    assert.equal(userEval.chosen, 3, 'eval must not overwrite an explicit choose');
+    assert.equal(userEval.wow, false);
+    assert.deepEqual(userEval.scores, [
+      { candidate_idx: 2, score_1_5: 5, why: 'explicitly not wow' },
+    ]);
+
+    result = await runCli(home, ['eval', id, '--candidate', '2', '--score', '5', '--why', 'wow', '--wow']);
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(readLog(home).entries[0].user_eval.wow, true);
+
+    result = await runCli(home, ['eval', id, '--candidate', '2', '--score', '5', '--why', 'not wow now', '--no-wow']);
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(readLog(home).entries[0].user_eval.wow, false);
+
+    const beforeInvalid = readFileSync(path.join(home, 'idea-log.json'), 'utf8');
+    result = await runCli(home, [
+      'eval', id, '--candidate', '2', '--score', '5', '--why', 'ambiguous', '--wow', '--no-wow',
+    ]);
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /--wow and --no-wow are mutually exclusive/);
+    assert.equal(readFileSync(path.join(home, 'idea-log.json'), 'utf8'), beforeInvalid);
+    assert.equal(readErrors(home), '', 'usage errors must not write errors.log');
+
+    result = await runCli(home, ['choose', id, '--candidate', '9']);
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /choose: candidate 9 not in entry/);
+    assert.equal(readFileSync(path.join(home, 'idea-log.json'), 'utf8'), beforeInvalid);
+
+    result = await runCli(home, ['choose', id, '--candidate', '5', '--score', '5']);
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /choose: unknown option --score/);
+    assert.equal(readFileSync(path.join(home, 'idea-log.json'), 'utf8'), beforeInvalid);
+
+    result = await runCli(home, ['choose', id, '--candidate', '5']);
+    assert.equal(result.code, 0, result.stderr);
+    log = readLog(home);
+    userEval = log.entries[0].user_eval;
+    assert.equal(userEval.chosen, 5);
+    assert.equal(userEval.scores.length, 1);
+    assert.equal(userEval.wow, false);
   });
 
   await test('tag plus recent context is injected and append-only is preserved', async () => {
