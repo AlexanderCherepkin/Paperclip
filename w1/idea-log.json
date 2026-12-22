@@ -97,9 +97,15 @@
         ]
       },
       "user_eval": {
-        "scores": [],
+        "scores": [
+          {
+            "candidate_idx": 3,
+            "score_1_5": 2,
+            "why": "Идея дала конкретный проверяемый шаг и честный отрицательный результат: бинарный поиск по валидности префиксов не работает, 4/5 позиций не совпали; ценность в отсеве ложной премисы, не в решении."
+          }
+        ],
         "chosen": 3,
-        "wow": null,
+        "wow": false,
         "applied": true,
         "applied_at": "2026-12-21T21:43:20.368Z",
         "applied_note": "Пользователь выбрал кандидата idx=3 («Моя идея первая»). Выполнен first_step: проверены 5 битых JSON; гипотеза бинарного поиска по валидности префиксов опровергнута — валидность префиксов не монотонна; для 4 из 5 результат не совпал с позицией ошибки. Node 26 JSON.parse даёт position/line/column, но это не исходный механизм. См. w1/applied/w1-20261221-0001/result.txt."
@@ -216,9 +222,15 @@
         ]
       },
       "user_eval": {
-        "scores": [],
+        "scores": [
+          {
+            "candidate_idx": 4,
+            "score_1_5": 4,
+            "why": "Decision log доведён до рабочего артефакта: tools/decision-log.mjs, schema decision-log/v1, head aa7b7953fc28, sha256 d7f700fd, size 14805; воспроизводим и пригоден для ревью; не 5, потому что пока один файл и ручная проверка."
+          }
+        ],
         "chosen": 4,
-        "wow": null,
+        "wow": false,
         "applied": true,
         "applied_at": "2026-12-21T22:14:01.130Z",
         "applied_note": "chosen=4. Создан tools/decision-log.mjs (Node, без хука и без GPG). Тест на ветке evidence/decision-log-test: изменён docs/CHANGELOG.md, получен .decision-log/aa7b7953fc28.json с schema=decision-log/v1, head=aa7b7953fc28906f7663f5368af50696c3f2f722, files[0]={path:'docs/CHANGELOG.md',sha256:d7f700fd88555bfec8c91c36d45e54222262df42f86a2fcfe67ea552c091945f,size:14805}. Ветка удалена, main не тронут."
@@ -326,9 +338,15 @@
         ]
       },
       "user_eval": {
-        "scores": [],
+        "scores": [
+          {
+            "candidate_idx": 5,
+            "score_1_5": 5,
+            "why": "Журнал транзакций и reducer реализованы и проверены: 10 строк, 5 active assertions, 3 active preferences, 1 retracted; --at 22:15Z показывает applied=2; ошибки refs/JSON/дублей дают exit 1."
+          }
+        ],
         "chosen": 5,
-        "wow": null,
+        "wow": true,
         "applied": true,
         "applied_at": "2026-12-21T22:32:24.314Z",
         "applied_note": "chosen=5. Созданы w1/context-ledger.jsonl (10 строк: assertion/retraction/preference) и w1/reduce.mjs на Node (не Python). Проверено: current state — 5 active assertions, 3 active preferences, 1 retracted; w1.applied=3 (id5), старый id3 applied=2 отозван id4; --at 2026-12-21T22:15:00Z показывает applied=2 (6 of 10); --json валиден; unresolved ref, duplicate active key и bad JSON завершаются exit 1."
@@ -436,9 +454,15 @@
         ]
       },
       "user_eval": {
-        "scores": [],
+        "scores": [
+          {
+            "candidate_idx": 1,
+            "score_1_5": 4,
+            "why": "rejections.md — 5 строк дата/что отклонено/почему; простой рабочий механизм отсева идей; не 5, потому что эффект на качество выборки пока не измерен."
+          }
+        ],
         "chosen": 1,
-        "wow": null,
+        "wow": false,
         "applied": true,
         "applied_at": "2026-12-21T22:20:59.788Z",
         "applied_note": "chosen=1. Создан w1/rejections.md — 5 строк формата «дата | что отклонено | одна фраза почему», без категорий и тегов. Взяты 5 реальных отклонений: провал 0001/idx=3 (бинарный поиск по префиксам), rejected 0001/idx=1, 0001/idx=2, 0002/idx=2, 0002/idx=3. Проверка: 5/5 строк, по 3 поля, дата 2026-12-22."
