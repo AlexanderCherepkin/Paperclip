@@ -985,7 +985,7 @@ async function run(argv) {
       cmdList(args);
       return;
     case 'code-assist':
-      throw new W1Error('NOT_IMPLEMENTED', 'code-assist: not implemented in W1 yet (planned for Д6). Do not mix with wow-flow.');
+      throw new W1Error('NOT_IMPLEMENTED', 'code-assist: not implemented in W1; moved to W3 by D6 (2026-12-22). Do not mix with wow-flow.');
     default:
       throw new W1Error('USAGE', `unknown command: ${command}\n\n${USAGE}`);
   }
